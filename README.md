@@ -11,6 +11,8 @@
 <p class="p3">This project reads Terraria’s map data, decompresses and decodes the map stream, and renders the resulting world map onto an HTML canvas. It also provides file information, cell inspection, diagnostic rendering modes, and full-resolution PNG export.</p>
 <img width="1366" height="768" alt="image" src="https://github.com/user-attachments/assets/0df14cec-7752-4106-ae0a-4df86d28a7d1" />
 <img width="1280" height="800" alt="image" src="https://github.com/user-attachments/assets/fb8d6f1e-aa2a-4b21-85d7-a6ec4680acff" />
+<img width="1280" height="800" alt="image" src="https://github.com/user-attachments/assets/864b3ac7-c328-4595-8ef9-00d10f37196b" />
+<img width="1280" height="800" alt="image" src="https://github.com/user-attachments/assets/f5d94dd8-dcec-4597-a6ea-390ae3452ebe" />
 
 <h2><span class="s1"><b>Features</b></span></h2>
 
