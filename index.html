@@ -125,9 +125,11 @@ function parseHeader(bytes){
  const tiles=lookuptable.tiles||[]
  while(type<=tileOptions.length){
   if(tableLoaded){
+   try{
    if(type+typeCorrection<tiles.length&&tiles[type+typeCorrection].colors.length==0){
     typeCorrection++
    }
+   }catch{}
   }else{
    switch(type+typeCorrection){
     case 127: typeCorrection++;break;
@@ -135,7 +137,9 @@ function parseHeader(bytes){
     default: break;
    }
   }
-  if(tileOptions[type+typeCorrection]==0){
+  if(type+typeCorrection>tileOptions.length){
+   tileTypeLookUp.push([type+typeCorrection,0])
+  }else if(tileOptions[type+typeCorrection]==0){
    tileTypeLookUp.push([type+typeCorrection,0])
   }else{
    subType=0
@@ -154,15 +158,19 @@ function parseHeader(bytes){
  const walls=lookuptable.walls||[]
  while(type<=wallOptions.length){
   if(tableLoaded){
+   try{
    if(type+typeCorrection+1<walls.length&&walls[type+typeCorrection+1].colors.length==0){
     typeCorrection++
    }
+   }catch{}
   }else{
    if(type+typeCorrection==20){
     typeCorrection++
    }
   }
-  if(wallOptions[type+typeCorrection+1]==0){
+  if(type+typeCorrection>wallOptions.length){
+   tileTypeLookUp.push([type+typeCorrection,0])
+  }else if(wallOptions[type+typeCorrection+1]==0){
    wallTypeLookUp.push([type+typeCorrection,0])
   }else{
    subType=0
@@ -276,6 +284,13 @@ function parseCells(data,h){
  }
  return {kinds,rawTypes,types,subTypes,lights,colors,records,offsets};
 }
+function blendRGB(color1,color2,amount){
+ return[
+  color1[0]+(color2[0]-color1[0])*amount,
+  color1[1]+(color2[1]-color1[1])*amount,
+  color1[2]+(color2[2]-color1[2])*amount
+ ]
+}
 function colorFor(kind,type,subType,rawType,color,light){
  let rgb;
  if(document.getElementById("mystery").checked==false){
@@ -310,23 +325,23 @@ function colorFor(kind,type,subType,rawType,color,light){
     }
    }
    if(tableLoaded){
+    try{
     const tiles=lookuptable.tiles||[]
     const walls=lookuptable.walls||[]
     const liquids=lookuptable.liquids||[]
-    try{
     switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
      case 0: return null;//no data
      case 1: rgb=[255,0,0];break;//-1//0//unseen
      case 2: rgb=tiles[type].colors[subType]||tiles[type].colors||[0,255,0];break;//0//1////tile
      case 3: rgb=walls[type+1].colors[subType]||walls[type+1].colors||[255,255,255];break;//1//2//wall
      case 4: rgb=liquids[type-1].color||[0,0,255];break;//2//3//liquid
-     case 5: rgb=[0,255,255];break;//3//4//sky
-     case 6: rgb=[64,128,128];break;//4//5//underground
-     case 7: rgb=[0x4a,0x43,0x3c];break;//5//6//cavarns
-     case 8: rgb=[128,0,128];break;//hell
+     case 5: rgb=blendRGB(lookuptable.sky.min,lookuptable.sky.max,type/256);break;//3//4//sky
+     case 6: rgb=blendRGB(lookuptable.dirt.min,lookuptable.dirt.max,type/256);break;//4//5//underground
+     case 7: rgb=blendRGB(lookuptable.rock.min,lookuptable.rock.max,type/256);break;//5//6//cavarns
+     case 8: rgb=lookuptable.hell;break;//hell
      default:rgb=[128+kind,0,128+kind];break;//unknown
     }
-    }catch{rgb=[255,0,255]}
+    }catch{rgb=[255,0,0]}
    }else{
    switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
     case 0: return null;//no data
@@ -443,15 +458,23 @@ function colorFor(kind,type,subType,rawType,color,light){
     case 8: rgb=[128,0,128];break;//hell
     default:rgb=[128+kind,0,128+kind];break;//unknown
    }
-   }
    rgb=rgb.map(v=>Math.round(v-(kind-1==4&&mapState.h.modern?200-type:type/10)))//type%100)))
+   }
   }
  }else{
   switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
    case 0: return null;
    default:rgb=[255,0,0]//return null;
   }
-  if(color){let c=color*7;rgb=rgb.map((v,i)=>Math.max(0,Math.min(255,v+(i===0?c:i===1?c/2:-c/3))))}
+  if(tableLoaded){
+   try{
+    if(color){rgb=lookuptable.paints[color].color}
+   }catch{
+    if(color){let c=color*7;rgb=rgb.map((v,i)=>Math.max(0,Math.min(255,v+(i===0?c:i===1?c/2:-c/3))))}
+   }
+  }else{
+   if(color){let c=color*7;rgb=rgb.map((v,i)=>Math.max(0,Math.min(255,v+(i===0?c:i===1?c/2:-c/3))))}
+  }
  }
  const f=document.getElementById("light").checked?Math.max(.18,light/255):1;
  return rgb.map(v=>Math.round(v*f));
@@ -565,6 +588,64 @@ function screenToMap(clientX,clientY){
  if(x<0||y<0||x>=mapState.h.width+fix||y>=mapState.h.height)return null;
  return {x,y,index:y*(mapState.h.width+fix)+x};
 }
+function getName(kind,type,subType,color,light){
+ let kindName=""
+ let typeName=""
+ let subTypeName=""
+ let colorName=""
+ if(!mapState.h.modern){
+  switch(kind){
+   case 0: kind=0;break;//unknown
+   case 1: kind=2;break;//tile
+   case 2: kind=3;break;//wall
+   case 3: kind=4;type=1;break;//water
+   case 4: kind=4;type=2;break;//lava
+   case 5: kind=4;type=3;break;//honey
+   case 6: kind=5;break;//sky
+   case 7: kind=7;break;//dirt
+   default:kind=9;break;//unknown
+  }
+ }
+ switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
+  case 0: kindName="no data";break;//no data
+  case 1: kindName="unseen";break;//-1//0//unseen
+  case 2: kindName="tile";break;//0//1////tile
+  case 3: kindName="wall";break;//1//2//wall
+  case 4: kindName="liquid";break;//2//3//liquid
+  case 5: kindName="sky";break;//3//4//sky
+  case 6: kindName="underground";break;//4//5//underground
+  case 7: kindName="cavarns";break;//5//6//cavarns
+  case 8: kindName="hell";break;//hell
+  default:kindName="unknown";break;//unknown
+ }
+ if(tableLoaded){
+  try{
+  const tiles=lookuptable.tiles||[]
+  const walls=lookuptable.walls||[]
+  const liquids=lookuptable.liquids||[]
+  switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
+   case 0: typeName="no data";break//no data
+   case 1: typeName="unseen";break;//-1//0//unseen
+   case 2: typeName=tiles[type].name;break;//0//1////tile
+   case 3: typeName=walls[type+1].name;break;//1//2//wall
+   case 4: typeName=liquids[type-1].name;break;//2//3//liquid
+   case 5: typeName="";break;//3//4//sky
+   case 6: typeName="";break;//4//5//underground
+   case 7: typeName="";break;//5//6//cavarns
+   case 8: typeName="";break;//hell
+   default:typeName="";break;//unknown
+  }
+  try{
+  colorName=lookuptable.paints[color].name
+  }catch{}
+  }catch{typeName="broken"}
+ }
+ if(kindName!==""){kindName="("+kindName+")"}
+ if(typeName!==""){typeName="("+typeName+")"}
+ if(subTypeName!==""){subTypeName="("+subTypeName+")"}
+ if(colorName!==""){colorName="("+colorName+")"}
+ return{kindName,typeName,subTypeName,colorName}
+}
 // Display the information under the pointer.
 function showCell(clientX,clientY){
  const p=screenToMap(clientX,clientY);
@@ -574,6 +655,7 @@ function showCell(clientX,clientY){
  }
  const d=mapState.decoded;
  const i=mapState.indexLookup[p.index]-1//p.index;
+ const n=getName(d.kinds[i],d.types[i],d.subTypes[i],d.colors[i],d.lights[i])
  pointerInfo.innerHTML=
    `Pointer / Cell ID\n<br>`+
    `X: ${p.x}\n<br>`+
@@ -581,11 +663,11 @@ function showCell(clientX,clientY){
    `Map Index: ${p.index}\n<br>`+
    `Index: ${i}\n<br>`+
    `Raw ID (rawType): ${d.rawTypes[i]}\n<br>`+
-   `Kind: ${d.kinds[i]-1}\n<br>`+
-   `Decoded type: ${d.types[i]}\n<br>`+
-   `Decoded subtype: ${d.subTypes[i]}\n<br>`+
+   `Kind: ${d.kinds[i]-1}${n.kindName}\n<br>`+
+   `Type: ${d.types[i]}${n.typeName}\n<br>`+
+   `Subtype: ${d.subTypes[i]}${n.subTypeName}\n<br>`+
    `Light: ${d.lights[i]}\n<br>`+
-   `Color: ${d.colors[i]}`;
+   `Color: ${d.colors[i]}${n.colorName}`;
 }
 fileInput.addEventListener("change",async e=>{
  const file=e.target.files[0];if(!file)return;
