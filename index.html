@@ -104,7 +104,7 @@ function parseHeader(bytes){
   const versions=lookuptable.versions
   for(var i in versions){
    if(versions[i].release==version){
-    versionNice="("+versions[i].version+")"
+    versionNice="("+(version<38?"0.":"")+versions[i].version+")"
    }
   }
  }
@@ -212,7 +212,9 @@ function parseCells(data,h){
  const tileSubCount = h.tileOptions.reduce((t, c) => t + (c!==0?c:1), 0);
  const wallSubCount = h.wallOptions.reduce((t, c) => t + (c!==0?c:1), 0);
  for(var i in data){
-  offsets.push([i,data[i].length/4,pos])
+  if(h.modern){
+   offsets.push([i,data[i].length/4,pos])
+  }
   const r=new Reader(data[i])
   while(pos<total&&r.p<data[i].length){
    if(!h.modern){
@@ -301,8 +303,11 @@ function parseCells(data,h){
     if(records>total)throw Error("Too many map records; stream may be corrupt");
    }catch(e){}
   }
+  if(!h.modern){
+   offsets.push([i,pos,0])
+  }
  }
- if(h.modern){
+ if(h.modern||true){
   offsets.push("eof")
  }
  return {kinds,rawTypes,types,subTypes,lights,colors,records,offsets};
