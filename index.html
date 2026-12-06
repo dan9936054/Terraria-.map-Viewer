@@ -108,7 +108,15 @@ function parseHeader(bytes){
    }
   }
  }
- if(329==version){
+ if(318==version){
+  versionNice="(1.4.5.5)"
+ }else if(319==version){
+  versionNice="(1.4.5.6)"
+ }else if(325==version){
+  versionNice="(1.4.5.7)"
+ }else if(326==version){
+  versionNice="(1.4.5.8)"
+ }else if(329==version){
   versionNice="(1.4.6)"
  }
  const magic=new TextDecoder().decode(r.bytes(7)),fileType=r.u8(),revision=r.u32(),favorite=r.u64();
@@ -165,7 +173,7 @@ function parseHeader(bytes){
  while(type<=wallOptions.length){
   if(tableLoaded){
    try{
-    if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&(type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152&&type+typeCorrection!==245&&type+typeCorrection!==315&&type+typeCorrection!==317||version<329)){
+    if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&(type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152&&type+typeCorrection!==245&&type+typeCorrection!==315&&type+typeCorrection!==317||version<=315)){
      typeCorrection++
      while(walls[type+typeCorrection].colors.length==0){
       typeCorrection++
@@ -934,7 +942,7 @@ downloadButton.addEventListener("click", () => {
       .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
       .trim() || "Terraria_Map";
     a.href = url;
-    a.download = worldName + " " + mapState.h.worldId + " " + mapState.h.revision + ".png";
+    a.download = worldName + " " + mapState.h.worldId + " " + mapState.h.revision+ " " + mapState.h.version+mapState.h.versionNice + ".png";
     document.body.appendChild(a);
     a.click();
     a.remove();
