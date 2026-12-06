@@ -108,6 +108,9 @@ function parseHeader(bytes){
    }
   }
  }
+ if(329==version){
+  versionNice="(1.4.6)"
+ }
  const magic=new TextDecoder().decode(r.bytes(7)),fileType=r.u8(),revision=r.u32(),favorite=r.u64();
  if(magic!=="relogic")throw Error('Bad magic string: "'+magic+'"');
  if(fileType!==1)throw Error("Unexpected file type "+fileType+" (expected 1 for map)");
@@ -162,7 +165,7 @@ function parseHeader(bytes){
  while(type<=wallOptions.length){
   if(tableLoaded){
    try{
-    if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152){
+    if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&(type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152||version<280)){
      typeCorrection++
      while(walls[type+typeCorrection].colors.length==0){
       typeCorrection++
