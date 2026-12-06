@@ -18,7 +18,7 @@
 
 <h2><span class="s1"><b>Usage</b></span></h2>
 
-<ol start="1"><li><span class="s1">Download or clone this repository.</span></li><li><span class="s1">Make sure </span><code>lookup.json</code><span class="s1"> is located in the same directory as the HTML file.</span></li><li><span class="s1">Open the HTML file in a modern web browser.</span></li><li><span class="s1">Click </span><span class="s2"><b>Open .map file</b></span><span class="s1">.</span></li><li><span class="s1">Select a Terraria </span><code>.map</code><span class="s1"> file.</span></li><li><span class="s1">Explore the rendered map using the zoom and pan controls.</span></li></ol>
+<ol start="1"><li><span class="s1">Download or clone this repository, or open <a href="https://dan9936054.github.io/Terraria-.map-Viewer/">the website</a></span></li><li><span class="s1">Make sure </span><code>lookup.json</code><span class="s1"> is located in the same directory as the HTML file.</span></li><li><span class="s1">Open the HTML file in a modern web browser.</span></li><li><span class="s1">Click </span><span class="s2"><b>Open .map file</b></span><span class="s1">.</span></li><li><span class="s1">Select a Terraria </span><code>.map</code><span class="s1"> file.</span></li><li><span class="s1">Explore the rendered map using the zoom and pan controls.</span></li></ol>
 
 <p class="p3">No server-side processing is required. The map is read and processed locally in the browser.</p>
 
