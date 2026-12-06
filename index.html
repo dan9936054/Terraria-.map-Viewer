@@ -355,6 +355,11 @@ function colorFor(kind,type,subType,rawType,color,light){
      default:rgb=[128+kind,0,128+kind];break;//unknown
     }
     }catch{rgb=[255,0,0]}
+    try{
+     if(color){rgb=blendRGB(rgb,lookuptable.paints[color].color,.5)}
+    }catch{
+     if(color){let c=color*7;rgb=blendRGB(rgb,rgb.map((v,i)=>Math.max(0,Math.min(255,v+(i===0?c:i===1?c/2:-c/3)))),.5)}
+    }
    }else{
    switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
     case 0: return null;//no data
