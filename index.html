@@ -126,9 +126,12 @@ function parseHeader(bytes){
  while(type<=tileOptions.length){
   if(tableLoaded){
    try{
-   if(type+typeCorrection<tiles.length&&tiles[type+typeCorrection].colors.length==0){
-    typeCorrection++
-   }
+    if(type+typeCorrection<=tiles.length&&tiles[type+typeCorrection].colors.length==0){
+     typeCorrection++
+     while(tiles[type+typeCorrection].colors.length==0){
+      typeCorrection++
+     }
+    }
    }catch{}
   }else{
    switch(type+typeCorrection){
@@ -159,10 +162,16 @@ function parseHeader(bytes){
  while(type<=wallOptions.length){
   if(tableLoaded){
    try{
-   if(type+typeCorrection+1<walls.length&&walls[type+typeCorrection+1].colors.length==0){
+    if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152){
+     typeCorrection++
+     while(walls[type+typeCorrection].colors.length==0){
+      typeCorrection++
+     }
+    }
+   }catch{}
+   if(type+typeCorrection==20){
     typeCorrection++
    }
-   }catch{}
   }else{
    if(type+typeCorrection==20){
     typeCorrection++
@@ -170,11 +179,11 @@ function parseHeader(bytes){
   }
   if(type+typeCorrection>wallOptions.length){
    tileTypeLookUp.push([type+typeCorrection,0])
-  }else if(wallOptions[type+typeCorrection+1]==0){
+  }else if(wallOptions[type+typeCorrection-1]==0){
    wallTypeLookUp.push([type+typeCorrection,0])
   }else{
    subType=0
-   while(subType<wallOptions[type+typeCorrection+1]){
+   while(subType<wallOptions[type+typeCorrection-1]){
     wallTypeLookUp.push([type+typeCorrection,subType])
     subType++
    }
@@ -229,18 +238,19 @@ function parseCells(data,h){
      
     }else{
      type-=1
-     if(type<=tileSubCount-6){
+     if(type<=tileSubCount-7){
       kind=1
       subType=h.tileTypeLookUp[type][1]
       type=h.tileTypeLookUp[type][0]
      }else{
-      type-=tileSubCount-6
-      if(type<=wallSubCount-(h.version>280?12:17)){
+      type-=tileSubCount-7
+      if(type<=wallSubCount-(h.version>280?11:16)){
        kind=2
+       type--
        subType=h.wallTypeLookUp[type][1]
        type=h.wallTypeLookUp[type][0]
       }else{
-       type-=wallSubCount-(h.version>280?12:17)
+       type-=wallSubCount-(h.version>280?11:16)
        if(type<=h.liquidCount){
         kind=3
        }else{
@@ -333,7 +343,7 @@ function colorFor(kind,type,subType,rawType,color,light){
      case 0: return null;//no data
      case 1: rgb=[255,0,0];break;//-1//0//unseen
      case 2: rgb=tiles[type].colors[subType]||tiles[type].colors||[0,255,0];break;//0//1////tile
-     case 3: rgb=walls[type+1].colors[subType]||walls[type+1].colors||[255,255,255];break;//1//2//wall
+     case 3: rgb=walls[type].colors[subType]||walls[type].colors||[255,255,255];break;//1//2//wall
      case 4: rgb=liquids[type-1].color||[0,0,255];break;//2//3//liquid
      case 5: rgb=blendRGB(lookuptable.sky.min,lookuptable.sky.max,type/256);break;//3//4//sky
      case 6: rgb=blendRGB(lookuptable.dirt.min,lookuptable.dirt.max,type/256);break;//4//5//underground
@@ -627,7 +637,7 @@ function getName(kind,type,subType,color,light){
    case 0: typeName="no data";break//no data
    case 1: typeName="unseen";break;//-1//0//unseen
    case 2: typeName=tiles[type].name;break;//0//1////tile
-   case 3: typeName=walls[type+1].name;break;//1//2//wall
+   case 3: typeName=walls[type].name;break;//1//2//wall
    case 4: typeName=liquids[type-1].name;break;//2//3//liquid
    case 5: typeName="";break;//3//4//sky
    case 6: typeName="";break;//4//5//underground
@@ -695,8 +705,8 @@ fileInput.addEventListener("change",async e=>{
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
    `Dimensions: ${h.width} × ${h.height}`,
-   `Tile lookup entries: ${h.tileSubCount}`,
-   `Wall lookup entries: ${h.wallSubCount}`,
+   `Tile lookup entries: ${h.tileCount}/${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallCount}/${h.wallSubCount}`,
    //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
    `Liquids: ${h.liquidCount}`,
    `sky: ${h.skyCount}`,
@@ -751,8 +761,8 @@ fileInput.addEventListener("change",async e=>{
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
    `Dimensions: ${h.width} × ${h.height}`,
-   `Tile lookup entries: ${h.tileSubCount}`,
-   `Wall lookup entries: ${h.wallSubCount}`,
+   `Tile lookup entries: ${h.tileCount}/${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallCount}/${h.wallSubCount}`,
    //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
    `Liquids: ${h.liquidCount}`,
    `sky: ${h.skyCount}`,
@@ -790,8 +800,8 @@ fileInput.addEventListener("change",async e=>{
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
    `Dimensions: ${h.width} × ${h.height}`,
-   `Tile lookup entries: ${h.tileSubCount}`,
-   `Wall lookup entries: ${h.wallSubCount}`,
+   `Tile lookup entries: ${h.tileCount}/${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallCount}/${h.wallSubCount}`,
    //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
    `Liquids: ${h.liquidCount}`,
    `sky: ${h.skyCount}`,
