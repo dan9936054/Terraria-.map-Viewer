@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terraria .map Viewer</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#15171b;color:#e8e8e8}
+*{box-sizing:border-box}body{margin:0;display:grid;grid-template-rows:auto 1fr;height:100vh;overflow:hidden}
+header{padding:12px 16px;background:#22262d;border-bottom:1px solid #3b414b;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:17px;margin:0 12px 0 0}button,label.file{background:#343b46;color:#fff;border:1px solid #596372;border-radius:5px;padding:7px 11px;cursor:pointer}
+button:hover,label.file:hover{background:#465161}input[type=file]{display:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) 290px;min-height:0}
+#stage{position:relative;overflow:hidden;background:#090b0e;touch-action:none}
+canvas{display:block;image-rendering:pixelated}
+#hint{position:absolute;left:12px;bottom:12px;background:#171b22dd;padding:8px 10px;border-radius:5px;color:#bfc8d5;pointer-events:none}
+aside{overflow:auto;padding:14px;background:#20242b;border-left:1px solid #3b414b}
+h2{font-size:14px;margin:16px 0 7px;color:#aebbd0}h2:first-child{margin-top:0}
+#status{white-space:pre-wrap;color:#bfc8d5;line-height:1.5}
+#meta{font:12px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+small{color:#9da7b5} .warn{color:#ffca78}
+@media(max-width:700px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 190px}aside{border-left:0;border-top:1px solid #3b414b}}
+button:disabled {opacity: 0.4;cursor: not-allowed;}
+</style>
+</head>
+<body>
+<header>
+<h1>Terraria .map Viewer</h1>
+<label class="file">Open .map file<input id="file" type="file" accept=".map,*/*"></label>
+<button id="fit">Fit map</button><button id="zoomIn">+</button><button id="zoomOut">−</button><button id="download" disabled>Download PNG</button>
+<label><input id="light" type="checkbox" checked> Apply saved light</label>
+<label><input id="debug" type="checkbox"> Debug mode</label>
+<label><input id="mystery" type="checkbox"> paint view mode</label>
+</header>
+<main>
+<div id="stage"><canvas id="view"></canvas><div id="hint">Open a Terraria .map file · Wheel/pinch to zoom · Drag to pan · Hover to inspect IDs</div></div>
+<aside>
+<h2>File information</h2><div id="status">No file loaded.</div>
+<h2>Pointer information</h2>
+<div id="pointerInfo">Move your pointer over the map.</div>
+<h2>Decoded header</h2><div id="meta">—</div>
+<h2>Rendering notes</h2><small>The renderer uses category/type-based diagnostic colors, not Terraria's exact in-game map palette. Unexplored cells remain transparent. This is a best-effort decoder for the documented map stream layout.</small>
+<div id="warnings" class="warn"></div>
+</aside>
+</main>
+<script>
+if(!window.scheduler){
+ yieldToMain = () => new Promise(resolve => setTimeout(resolve, 0));
+ window.scheduler={}
+ scheduler.yield=yieldToMain
+}
+</script>
+<script>
+let lookuptable=[]
+let tableLoaded=0
+fetch("./lookup.json")
+ .then(response=>response.json())
+ .then(data=>{
+  lookuptable=data
+  tableLoaded=1
+ });
+</script>
+<script>
+"use strict";
+const fileInput=document.getElementById("file"), canvas=document.getElementById("view"),ctx=canvas.getContext("2d",{alpha:false});
+const stage=document.getElementById("stage"),statusBox=document.getElementById("status"),metaBox=document.getElementById("meta"),warnings=document.getElementById("warnings"),hint=document.getElementById("hint");
+const pointerInfo=document.getElementById("pointerInfo");
+let mapState=null,scale=1,offsetX=0,offsetY=0,drag=null,renderCanvas=null;
+function u32(v){return v>>>0}
+class Reader{
+ constructor(bytes){this.b=bytes;this.v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);this.p=0}
+ need(n){if(n<0||this.p+n>this.b.length)throw Error("Unexpected end of file at byte "+this.p+" (wanted "+n+" bytes, file has "+this.b.length+")")}
+ u8(){this.need(1);return this.v.getUint8(this.p++)}
+ i16(){this.need(2);let x=this.v.getInt16(this.p,true);this.p+=2;return x}
+ u16(){this.need(2);let x=this.v.getUint16(this.p,true);this.p+=2;return x}
+ i32(){this.need(4);let x=this.v.getInt32(this.p,true);this.p+=4;return x}
+ u32(){this.need(4);let x=this.v.getUint32(this.p,true);this.p+=4;return x}
+ u64(){this.need(8);let x=this.v.getBigUint64(this.p,true);this.p+=8;return x.toString()}
+ str7(){let len=0,shift=0,b;do{b=this.u8();len|=(b&127)<<shift;shift+=7;if(shift>28)throw Error("Invalid 7-bit string length")}while(b&128);this.need(len);let s=new TextDecoder().decode(this.b.subarray(this.p,this.p+len));this.p+=len;return s}
+ bytes(n){this.need(n);let a=this.b.subarray(this.p,this.p+n);this.p+=n;return a}
+}
+async function inflate(bytes,modern){
+ const r=new Reader(bytes);
+ const end=(modern?r.u32():bytes.length)
+ if(end>0){
+  const bytes2=bytes.slice(r.p,end+r.p);
+  const formats=["deflate","deflate-raw"];
+  let last;
+  for(const fmt of formats){
+   try{
+    return[new Uint8Array(await new Response(new Blob([bytes2]).stream().pipeThrough(new DecompressionStream(fmt))).arrayBuffer()),end]
+   }catch(e){last=e}
+  }
+  throw Error("Could not decompress map data as zlib/DEFLATE: "+(last?.message||last)+"\n"+bytes2.length+"\n"+modern+"\n"+(bytes2.slice(0,8))+"\n")
+ }else{
+  return[[],end]
+ }
+}
+function bits(r,n){let a=new Uint8Array(n),v=0,bit=8;for(let i=0;i<n;i++){if(bit===8){v=r.u8();bit=0}a[i]=(v>>bit)&1;bit++}return a}
+function parseHeader(bytes){
+ const r=new Reader(bytes),rawVersion=r.u32(),version=rawVersion&0x7fff,modern=(rawVersion&0x8000)>0;
+ let versionNice=""
+ if(lookuptable!==[]){
+  const versions=lookuptable.versions
+  for(var i in versions){
+   if(versions[i].release==version){
+    versionNice="("+versions[i].version+")"
+   }
+  }
+ }
+ const magic=new TextDecoder().decode(r.bytes(7)),fileType=r.u8(),revision=r.u32(),favorite=r.u64();
+ if(magic!=="relogic")throw Error('Bad magic string: "'+magic+'"');
+ if(fileType!==1)throw Error("Unexpected file type "+fileType+" (expected 1 for map)");
+ const worldName=r.str7(),worldId=r.i32(),height=r.i32(),width=r.i32();
+ if(width<1||height<1||width*height>100000000)throw Error("Implausible map dimensions: "+width+" × "+height);
+ const tileCount=r.i16(),wallCount=r.i16(),liquidCount=r.i16(),skyCount=r.i16(),dirtCount=r.i16(),rockCount=r.i16();
+ if(tileCount<0||wallCount<0||tileCount>8192||wallCount>8192)throw Error("Implausible tile/wall lookup counts");
+ const tileMulti=bits(r,tileCount),wallMulti=bits(r,wallCount);
+ const tileOptions=new Uint8Array(tileCount),wallOptions=new Uint8Array(wallCount);
+ for(let i=0;i<tileCount;i++)if(tileMulti[i])tileOptions[i]=r.u8();
+ let tileTypeLookUp = []
+ var type=0
+ var typeCorrection=0
+ var subType=0
+ const tiles=lookuptable.tiles||[]
+ while(type<=tileOptions.length){
+  if(tableLoaded){
+   if(type+typeCorrection<tiles.length&&tiles[type+typeCorrection].colors.length==0){
+    typeCorrection++
+   }
+  }else{
+   switch(type+typeCorrection){
+    case 127: typeCorrection++;break;
+    case 135: typeCorrection++;break;
+    default: break;
+   }
+  }
+  if(tileOptions[type+typeCorrection]==0){
+   tileTypeLookUp.push([type+typeCorrection,0])
+  }else{
+   subType=0
+   while(subType<tileOptions[type+typeCorrection]){
+    tileTypeLookUp.push([type+typeCorrection,subType])
+    subType++
+   }
+  }
+  type++
+ }
+ for(let i=0;i<wallCount;i++)if(wallMulti[i])wallOptions[i]=r.u8();
+ let wallTypeLookUp = []
+ var type=0
+ var typeCorrection=0
+ var subType=0
+ const walls=lookuptable.walls||[]
+ while(type<=wallOptions.length){
+  if(tableLoaded){
+   if(type+typeCorrection+1<walls.length&&walls[type+typeCorrection+1].colors.length==0){
+    typeCorrection++
+   }
+  }else{
+   if(type+typeCorrection==20){
+    typeCorrection++
+   }
+  }
+  if(wallOptions[type+typeCorrection+1]==0){
+   wallTypeLookUp.push([type+typeCorrection,0])
+  }else{
+   subType=0
+   while(subType<wallOptions[type+typeCorrection+1]){
+    wallTypeLookUp.push([type+typeCorrection,subType])
+    subType++
+   }
+  }
+  type++
+ }
+ return {version,versionNice,rawVersion,modern,magic,fileType,revision,favorite,worldName,worldId,width,height,tileCount,wallCount,liquidCount,skyCount,dirtCount,rockCount,tileOptions,tileTypeLookUp,wallOptions,wallTypeLookUp,dataOffset:r.p};
+}
+function parseCells(data,h){
+ const total=h.width*h.height;
+ const kinds=new Uint8Array(total),types=new Uint16Array(total),subTypes=new Uint16Array(total),rawTypes=new Uint16Array(total),lights=new Uint8Array(total),colors=new Uint8Array(total),offsets=[];
+ let records=0;
+ let test=""
+ let pos=0
+ const tileSubCount = h.tileOptions.reduce((t, c) => t + (c!==0?c:1), 0);
+ const wallSubCount = h.wallOptions.reduce((t, c) => t + (c!==0?c:1), 0);
+ for(var i in data){
+  offsets.push([i,data[i].length/4,pos])
+  const r=new Reader(data[i])
+  while(pos<total&&r.p<data[i].length){
+   if(!h.modern){
+    const flags=r.u8(),hasColor=flags&1,kind=(flags>>1)&7,wide=flags&16,hasLight=flags&32,rleByte=flags&64,rleWord=flags&128;
+    let color=hasColor?r.u8()<<1:0,type=0;
+    if(kind===1||kind===2||kind===7)type=wide?r.u16():r.u8();
+    let rawType=type
+    let subType=0
+    if(kind==1){
+     subType=h.tileTypeLookUp[type][1]
+     type=h.tileTypeLookUp[type][0]
+    }
+    if(kind==2){
+     subType=h.wallTypeLookUp[type][1]
+     type=h.wallTypeLookUp[type][0]
+    }
+    const light=hasLight?r.u8():255;
+    let run=0;if(rleByte)run=r.u8();else if(rleWord)run=r.u16();
+    const count=run+1;
+    if(pos+count>total)throw Error("RLE run exceeds map dimensions at decoded cell "+pos);
+    kinds.fill(kind,pos,pos+count);rawTypes.fill(rawType,pos,pos+count);types.fill(type,pos,pos+count);subTypes.fill(subType,pos,pos+count);colors.fill(color,pos,pos+count);
+    if(hasLight){lights[pos]=light;for(let j=1;j<count;j++)lights[pos+j]=r.u8()}
+    else lights.fill(255,pos,pos+count);
+    pos+=count;records++;
+    if(records>total)throw Error("Too many map records; stream may be corrupt");
+    continue
+   }
+   try{
+    let type=r.u16()
+    let rawType=type
+    let subType=0
+    let kind=0
+    if(type==0){
+     
+    }else{
+     type-=1
+     if(type<=tileSubCount-6){
+      kind=1
+      subType=h.tileTypeLookUp[type][1]
+      type=h.tileTypeLookUp[type][0]
+     }else{
+      type-=tileSubCount-6
+      if(type<=wallSubCount-(h.version>280?12:17)){
+       kind=2
+       subType=h.wallTypeLookUp[type][1]
+       type=h.wallTypeLookUp[type][0]
+      }else{
+       type-=wallSubCount-(h.version>280?12:17)
+       if(type<=h.liquidCount){
+        kind=3
+       }else{
+        type-=h.liquidCount
+        if(type<=h.skyCount){
+         kind=4
+        }else{
+         type-=h.skyCount
+         if(type<=h.dirtCount){
+          kind=5
+         }else{
+          type-=h.dirtCount
+          if(type<=h.rockCount){
+           kind=6
+          }else{
+           type-=h.rockCount
+           if(type<=256){
+            kind=7
+           }else{
+            type-=256
+            kind=8
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+    const light=r.u8()
+    let color=r.u8()
+    //color=0
+    kinds[pos]=kind+1;types[pos]=type;subTypes[pos]=subType;rawTypes[pos]=rawType;colors[pos]=color;lights[pos]=light
+    pos++;records++;
+    if(records>total)throw Error("Too many map records; stream may be corrupt");
+   }catch(e){}
+  }
+ }
+ if(h.modern){
+  offsets.push("eof")
+ }
+ return {kinds,rawTypes,types,subTypes,lights,colors,records,offsets};
+}
+function colorFor(kind,type,subType,rawType,color,light){
+ let rgb;
+ if(document.getElementById("mystery").checked==false){
+  if(document.getElementById("debug").checked){
+   if(mapState.h.modern){
+    let hue=(rawType)%360;rgb=hsl(hue,1,(Math.floor(rawType/360)+50)/100)
+   }else{
+    switch(kind){
+     case 0: return null;
+     case 1: {let hue=(type*47+205)%360;rgb=hsl(hue,0.48,0.48);break}
+     case 2: rgb=hsl((type*31+25)%360,0.36,0.39);break;
+     case 3: rgb=[45,125,205];break;
+     case 4: rgb=[226,75,35];break;
+     case 5: rgb=[225,174,55];break;
+     case 6: rgb=[78,105,155];break;
+     case 7: rgb=hsl((type*19+88)%360,0.42,0.36);break;
+     default:return null;
+    }
+   }
+  }else{
+   if(!mapState.h.modern){
+    switch(kind){
+     case 0: kind=0;break;//unknown
+     case 1: kind=2;break;//tile
+     case 2: kind=3;break;//wall
+     case 3: kind=4;type=1;break;//water
+     case 4: kind=4;type=2;break;//lava
+     case 5: kind=4;type=3;break;//honey
+     case 6: kind=5;break;//sky
+     case 7: kind=7;break;//dirt
+     default:kind=9;break;//unknown
+    }
+   }
+   if(tableLoaded){
+    const tiles=lookuptable.tiles||[]
+    const walls=lookuptable.walls||[]
+    const liquids=lookuptable.liquids||[]
+    try{
+    switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
+     case 0: return null;//no data
+     case 1: rgb=[255,0,0];break;//-1//0//unseen
+     case 2: rgb=tiles[type].colors[subType]||tiles[type].colors||[0,255,0];break;//0//1////tile
+     case 3: rgb=walls[type+1].colors[subType]||walls[type+1].colors||[255,255,255];break;//1//2//wall
+     case 4: rgb=liquids[type-1].color||[0,0,255];break;//2//3//liquid
+     case 5: rgb=[0,255,255];break;//3//4//sky
+     case 6: rgb=[64,128,128];break;//4//5//underground
+     case 7: rgb=[0x4a,0x43,0x3c];break;//5//6//cavarns
+     case 8: rgb=[128,0,128];break;//hell
+     default:rgb=[128+kind,0,128+kind];break;//unknown
+    }
+    }catch{rgb=[255,0,255]}
+   }else{
+   switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
+    case 0: return null;//no data
+    case 1: rgb=[255,0,0];break;//-1//0//unseen
+    case 2: //0//1////tile
+     switch(type){
+      case 0: rgb=[0x97,0x6b,0x4b];break;//dirt
+      case 1: rgb=[0x80,0x80,0x80];break;//stone
+      case 2: rgb=[0x1c,0xd8,0x5e];break;//grass
+      case 3: rgb=[0x1a,0xc4,0x54];break;//plants
+      case 4: rgb=[0xfd,0xdd,0x03];break;//torch
+      case 5: rgb=[0x97,0x6b,0x4b];break;//tree
+      case 7: rgb=[0x96,0x43,0x16];break;//copper
+      case 8: rgb=[0xb9,0xa4,0x17];break;//gold
+      case 9: rgb=[0xb9,0xc2,0xc3];break;//silver
+      case 10: rgb=[0x77,0x69,0x4f];break;//closed door
+      case 11: rgb=[0x77,0x69,0x4f];break;//open door
+      case 13: rgb=[0x85,0xd5,0xf7];break;//bottle
+      case 14: rgb=[0xbf,0x8e,0x6f];break;//table
+      case 15: rgb=[0xbf,0x8e,0x6f];break;//chair
+      case 18: rgb=[0xbf,0x8e,0x6f];break;//work bench
+      case 19: rgb=[0xbf,0x8e,0x6f];break;//platform
+      case 21: rgb=[0xae,0x81,0x5c];break;//container
+      case 22: rgb=[0x62,0x5f,0xa7];break;//demonite
+      case 23: rgb=[0x8d,0x89,0xdf];break;//corrupt grass
+      case 24: rgb=[0x7a,0x74,0xda];break;//corrupt plants
+      case 25: rgb=[0x6d,0x5a,0x80];break;//ebonstone
+      case 27: rgb=(subType==0?[0x36,0x9a,0x46]:[0xe2,0xc4,0x31]);break;//sunflower
+      case 28: rgb=[0x97,0x4f,0x50];break;//pot
+      case 30: rgb=[0x97,0x6b,0x4b];break;//wood
+      case 32: rgb=[0x7a,0x74,0xda];break;//corrupt thorns
+      case 34: rgb=[0xeb,0xa6,0x87];break;//chandelier
+      case 40: rgb=[0x92,0x51,0x44];break;//clay
+      case 41: rgb=[0x42,0x54,0x6d];break;//blue dungeon brick
+      case 42: rgb=[0xdb,0xeb,0x7f];break;//hanging lantern
+      case 43: rgb=[0x54,0x64,0x3f];break;//green dungeon brick
+      case 48: rgb=[0x80,0x80,0x80];break;//spike
+      case 49: rgb=[0x59,0x9c,0xff];break;//water candle
+      case 50: rgb=[0xaa,0x30,0x72];break;//books
+      case 51: rgb=[0xc0,0xca,0xcb];break;//cobweb
+      case 52: rgb=[0x17,0xb1,0x4c];break;//vines
+      case 53: rgb=[0xba,0xa8,0x54];break;//sand
+      case 56: rgb=[0x2b,0x28,0x54];break;//obsidian
+      case 57: rgb=[0x44,0x44,0x4c];break;//ash
+      case 58: rgb=[0x8e,0x42,0x42];break;//hellstone
+      case 59: rgb=[0x5c,0x44,0x49];break;//mud
+      case 64: rgb=[0xc4,0x60,0x72];break;//ruby
+      case 63: rgb=[0x6e,0x8c,0xb6];break;//sapphire
+      case 65: rgb=[0x38,0x96,0x61];break;//emerald
+      case 66: rgb=[0xa0,0x76,0x3a];break;//topaz
+      case 67: rgb=[0x8c,0x3a,0xa6];break;//amethyst
+      case 73: rgb=[0x1b,0xc5,0x6d];break;//plants2
+      case 77: rgb=[0xee,0x55,0x46];break;//hellforge
+      case 75: rgb=[0x1a,0x1a,0x1a];break;//obsidian brick
+      case 79: rgb=[0xbf,0x8e,0x6f];break;//bed
+      case 80: rgb=[0x49,0x78,0x11];break;//cactus
+      case 82: rgb=[0x20,0xa8,0x75];break;//immature herbs
+      case 83: rgb=[0xf6,0xc5,0x1a];break;//mature herbs
+      case 84: rgb=[0xb9,0xd6,0x2a];break;//blooming herbs
+      case 88: rgb=[0xbf,0x8e,0x6f];break;//dresser
+      case 91: rgb=[0x0d,0x58,0x82];break;//banner
+      case 93: rgb=[0xfd,0xdd,0x03];break;//lamp
+      case 100: rgb=[0xfd,0xdd,0x03];break;//chandelabra
+      case 101: rgb=[0xbf,0x8e,0x6f];break;//bookcase
+      case 104: rgb=[0x90,0x94,0x90];break;//statue
+      case 105: rgb=[0xc9,0xbc,0xaa];break;//statue
+      case 123: rgb=[0x6a,0x6b,0x76];break;//sild
+      case 124: rgb=[0x49,0x33,0x24];break;//wooden beam
+      case 137: rgb=[0x90,0x94,0x90];break;//trap
+      case 141: rgb=[0xc0,0x3b,0x3b];break;//explosice
+      case 165: rgb=[0x64,0x64,0x64];break;//stalactite
+      case 167: rgb=[0x3e,0x52,0x72];break;//lead
+      case 168: rgb=[0x84,0x9d,0x7f];break;//tungsten
+      case 178: rgb=[0x47,0x92,0xfb];break;//exposed gem
+      case 183: rgb=[0x79,0x31,0x86];break;//purple moss
+      case 184: rgb=[0x4f,0x23,0x5f];break;//long moss
+      case 185: rgb=[0x72,0x51,0x38];break;//small pile
+      case 186: rgb=[0x63,0x63,0x63];break;//large pile
+      case 187: rgb=[0x85,0x85,0x65];break;//large pile2
+      case 227: rgb=[0xf0,0xb4,0x04];break;//dye plant
+      case 240: rgb=[0x63,0x32,0x1e];break;//painting 3x3
+      default: rgb=[256,0,256];break;//unknown
+     };break;
+    case 3: //1//2//wall
+     switch(type){
+      case 0: rgb=[100,100,100];break;//stone
+      case 1: rgb=[0x58,0x3d,0x2e];break;//dirt
+      case 2: rgb=[0x3d,0x3a,0x4e];break;//ebonstone
+      case 3: rgb=[0x99,0x79,0x50];break;//wood
+      case 6: rgb=[0x1b,0x1f,0x2a];break;//blue dungeon
+      case 7: rgb=[0x1f,0x27,0x1a];break;//green dungeon
+      case 13: rgb=[0x0f,0x0f,0x0f];break;//obsidion brick
+      case 26: rgb=[0x58,0x3d,0x2e];break;//planked
+      case 57: rgb=[0x30,0x23,0x34];break;//cave5
+      case 58: rgb=[0x58,0x3d,0x2e];break;//cave6
+      case 60: rgb=[0x37,0x27,0x1a];break;//cave7
+      case 61: rgb=[0x27,0x21,0x1a];break;//spider
+      case 62: rgb=[0x1e,0x50,0x30];break;//grass
+      case 64: rgb=[0x1e,0x50,0x30];break;//flower
+      case 73: rgb=[0x40,0x3e,0x50];break;//mushroom
+      default: rgb=[255,255,255];break;//unknown
+     };break;
+    case 4: //2//3//liquid
+     switch(type){
+      case 1: rgb=[0x09,0x3d,0xbf];break;//water
+      case 2: rgb=[0xfd,0x20,0x03];break;//lava
+      case 3: rgb=[255,255,0];break;//honey
+      case 4: rgb=[256,0,256];break;//shimmer
+      default: rgb=[0,0,255];break;//unknown
+     };break;
+    case 5: rgb=[0,255,255];break;//3//4//sky
+    case 6: rgb=[64,128,128];break;//4//5//underground
+    case 7: rgb=[0x4a,0x43,0x3c];break;//5//6//cavarns
+    case 8: rgb=[128,0,128];break;//hell
+    default:rgb=[128+kind,0,128+kind];break;//unknown
+   }
+   }
+   rgb=rgb.map(v=>Math.round(v-(kind-1==4&&mapState.h.modern?200-type:type/10)))//type%100)))
+  }
+ }else{
+  switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
+   case 0: return null;
+   default:rgb=[255,0,0]//return null;
+  }
+  if(color){let c=color*7;rgb=rgb.map((v,i)=>Math.max(0,Math.min(255,v+(i===0?c:i===1?c/2:-c/3))))}
+ }
+ const f=document.getElementById("light").checked?Math.max(.18,light/255):1;
+ return rgb.map(v=>Math.round(v*f));
+}
+function hsl(h,s,l){s/=1;const a=s*Math.min(l,1-l),k=n=>(n+h/30)%12,f=n=>l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)));return [Math.round(255*f(0)),Math.round(255*f(8)),Math.round(255*f(4))]}
+let redraw=0
+async function drawMap(decoded,h){
+ if(statusBox.textContent.indexOf("Drawing map")!==-1){
+  if(redraw!==0){
+   const c=document.createElement("canvas");c.width=h.width;c.height=h.height;
+   return c
+  }
+  redraw=1
+  while(statusBox.textContent.indexOf("Drawing map")!==-1){
+   await scheduler.yield();
+  }
+  redraw=0
+ }
+ let fix=(!h.modern?0:(h.width==8400?48:(h.width==4200?24:0)))
+ mapState.indexLookup=new Uint32Array((h.width+fix)*h.height)
+ const c=document.createElement("canvas");c.width=h.width;c.height=h.height;const x=c.getContext("2d"),im=x.createImageData(h.width+fix,h.height);
+ statusBox.textContent="Drawing map…"
+ renderCanvas=c;paint()
+ await scheduler.yield();
+ let chunk=decoded.offsets[0]
+ let chunkStart=-1
+ let offset=0
+ let unseen=0
+ for(let i=0;(i<decoded.kinds.length&&chunk!=="eof"&&redraw==0);i++){
+  if(decoded.offsets.length-1>chunk[0]&&i>chunk[2]+chunk[1]-1){
+   statusBox.textContent="Drawing map(chunk "+chunk[0]+" "+chunk[1]+")…"
+   x.putImageData(im,0,0);renderCanvas=c;paint();unseen=0
+   await scheduler.yield();
+   chunk=decoded.offsets[(chunk[0]-0)+1]
+   let paddinglength=64
+   while(decoded.offsets.length-1>chunk[0]&&chunk[1]==0){
+    chunk=decoded.offsets[(chunk[0]-0)+1]
+    offset+=paddinglength
+   }
+   offset+=paddinglength+0
+  }
+  let I=i
+  let chunkX=I%(256/4)
+  let chunkY=Math.floor(I/(256/4))
+  let stripX=chunkX+Math.floor(chunkY/(256/4))*(256/4)+offset
+  let stripY=chunkY%(256/4)
+  let X=stripX%(h.width+fix)
+  let Y=stripY+Math.floor(stripX/(h.width+fix))*(256/4)
+  let p=(X+Y*(h.width+fix))
+  if(!h.modern){p=i}
+  mapState.indexLookup[p]=(i-0)+1
+  const rgb=colorFor(decoded.kinds[i],decoded.types[i],decoded.subTypes[i],decoded.rawTypes[i],decoded.colors[i],decoded.lights[i]);
+  if(rgb){
+   if(unseen>(h.width+fix)&&!h.modern){
+    x.putImageData(im,0,0);renderCanvas=c;paint();unseen=0
+    await scheduler.yield();
+   }
+   unseen++
+   im.data[p*4]=rgb[0];
+   im.data[p*4+1]=rgb[1];
+   im.data[p*4+2]=rgb[2];
+   im.data[p*4+3]=255
+  }
+ }
+ statusBox.textContent=fileStatus
+ x.putImageData(im,0,0);renderCanvas=c;paint();unseen=0
+ await scheduler.yield();
+ //x.putImageData(im,0,0);
+ return c;
+}
+let fileStatus="";
+function resize(){
+ canvas.width=Math.max(1,stage.clientWidth);
+ canvas.height=Math.max(1,stage.clientHeight);
+ ctx.setTransform(1,0,0,1,0,0);
+ paint();
+}
+function paint(){
+ const w=stage.clientWidth,h=stage.clientHeight;
+ ctx.fillStyle="#090b0e";
+ ctx.fillRect(0,0,w,h);
+ if(!renderCanvas)return;
+ ctx.imageSmoothingEnabled=false;
+ ctx.drawImage(renderCanvas,offsetX,offsetY,
+   renderCanvas.width*scale,renderCanvas.height*scale);
+}
+function fit(){
+ if(!renderCanvas)return;
+ scale=Math.min(
+   stage.clientWidth/renderCanvas.width,
+   stage.clientHeight/renderCanvas.height
+ );
+ offsetX=(stage.clientWidth-renderCanvas.width*scale)/2;
+ offsetY=(stage.clientHeight-renderCanvas.height*scale)/2;
+ paint();
+}
+function zoom(f,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
+ const old=scale;
+ scale=Math.max(.025,Math.min(80,scale*f));
+ offsetX=cx-(cx-offsetX)*(scale/old);
+ offsetY=cy-(cy-offsetY)*(scale/old);
+ paint();
+}
+// Convert screen coordinates into map coordinates.
+function screenToMap(clientX,clientY){
+ if(!renderCanvas)return null;
+ const r=stage.getBoundingClientRect();
+ const x=Math.floor((clientX-r.left-offsetX)/scale);
+ const y=Math.floor((clientY-r.top-offsetY)/scale);
+ let fix=(!mapState.h.modern?0:(mapState.h.width==8400?48:(mapState.h.width==4200?24:0)))
+ if(x<0||y<0||x>=mapState.h.width+fix||y>=mapState.h.height)return null;
+ return {x,y,index:y*(mapState.h.width+fix)+x};
+}
+// Display the information under the pointer.
+function showCell(clientX,clientY){
+ const p=screenToMap(clientX,clientY);
+ if(!p){
+   pointerInfo.textContent="Pointer: outside map";
+   return;
+ }
+ const d=mapState.decoded;
+ const i=mapState.indexLookup[p.index]-1//p.index;
+ pointerInfo.innerHTML=
+   `Pointer / Cell ID\n<br>`+
+   `X: ${p.x}\n<br>`+
+   `Y: ${p.y}\n<br>`+
+   `Map Index: ${p.index}\n<br>`+
+   `Index: ${i}\n<br>`+
+   `Raw ID (rawType): ${d.rawTypes[i]}\n<br>`+
+   `Kind: ${d.kinds[i]-1}\n<br>`+
+   `Decoded type: ${d.types[i]}\n<br>`+
+   `Decoded subtype: ${d.subTypes[i]}\n<br>`+
+   `Light: ${d.lights[i]}\n<br>`+
+   `Color: ${d.colors[i]}`;
+}
+fileInput.addEventListener("change",async e=>{
+ const file=e.target.files[0];if(!file)return;
+ statusBox.textContent="Reading "+file.name+"…";warnings.textContent="";hint.style.display="none";
+ let bytes
+ let h
+ let compressed
+ let blockCount=0
+ let chunkCount=1
+ let decoded
+ let data=[[]]
+ let end=0
+ let explored
+ try{
+  bytes=new Uint8Array(await file.arrayBuffer())//,
+  h=parseHeader(bytes);
+  const c=document.createElement("canvas");c.width=h.width;c.height=h.height;
+  renderCanvas=c;fit();
+  h.tileSubCount = h.tileOptions.reduce((t, c) => t + (c!==0?c:1), 0);
+  h.wallSubCount = h.wallOptions.reduce((t, c) => t + (c!==0?c:1), 0);
+  metaBox.textContent=[
+   `Format version: ${h.version}${h.versionNice} (raw 0x${h.rawVersion.toString(16)})`,
+   `Magic: ${h.magic} · file type: ${h.fileType}`,
+   `Revision: ${h.revision} · favorite: ${h.favorite}`,
+   `World: ${h.worldName}`,
+   `World ID: ${h.worldId}`,
+   `Dimensions: ${h.width} × ${h.height}`,
+   `Tile lookup entries: ${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallSubCount}`,
+   //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
+   `Liquids: ${h.liquidCount}`,
+   `sky: ${h.skyCount}`,
+   `dirt: ${h.dirtCount}`,
+   `rock: ${h.rockCount}`,
+   `Header/data offset: ${h.dataOffset}`,
+   `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
+  ].join("\n");
+  let start=0
+  let padding=0
+  var i
+  compressed=[""]
+  statusBox.textContent="Decompressing "+file.name+"…"
+  while(h.dataOffset+start+end<=bytes.length&&compressed.length>end&&(end-4!==0||padding>0||blockCount==0)){
+   statusBox.textContent="Decompressing (block "+blockCount+") "+file.name+"…"
+   start+=end
+   compressed=bytes.subarray(h.dataOffset+start)
+   let temp=await inflate(compressed,h.modern);
+   end=temp[1]+4
+   let temp2=temp[0]
+   blockCount++
+   if((end-4)==0){
+    end=4
+    padding++
+    data[data.length]=[]
+   }else{
+    chunkCount++
+   }
+   try{
+    data[data.length-1].push(...temp2)
+   }catch{
+    for(i in temp2){
+     data[data.length-1].push(temp2[i])
+    }
+   }
+  }
+  for(i in data){
+   data[i]=new Uint8Array(data[i])
+  }
+  decoded=parseCells(data,h);
+  mapState={h,decoded,fileSize:bytes.length};
+  if(h.modern){
+   explored=decoded.lights.reduce((n,k)=>n+(k!==0),0);
+  }else{
+   explored=decoded.kinds.reduce((n,k)=>n+(k!==0),0);
+  }
+  statusBox.textContent=`${file.name}\n${(bytes.length/1024).toFixed(1)} KiB file · ${(data.reduce((total, subArray) => total + subArray.length, 0)/1024/1024).toFixed(1)} MiB decompressed\n${explored.toLocaleString()} / ${(h.width*h.height).toLocaleString()} cells classified as explored (${(explored/(h.width*h.height)*100).toFixed(2)}%)\n${decoded.records.toLocaleString()} records\n`+blockCount+" blocks\n"+(chunkCount-1)+" chunks";
+  metaBox.textContent=[
+   `Format version: ${h.version}${h.versionNice} (raw 0x${h.rawVersion.toString(16)})`,
+   `Magic: ${h.magic} · file type: ${h.fileType}`,
+   `Revision: ${h.revision} · favorite: ${h.favorite}`,
+   `World: ${h.worldName}`,
+   `World ID: ${h.worldId}`,
+   `Dimensions: ${h.width} × ${h.height}`,
+   `Tile lookup entries: ${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallSubCount}`,
+   //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
+   `Liquids: ${h.liquidCount}`,
+   `sky: ${h.skyCount}`,
+   `dirt: ${h.dirtCount}`,
+   `rock: ${h.rockCount}`,
+   `Header/data offset: ${h.dataOffset}`,
+   `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
+   `deflateded stream: ${data.reduce((total, subArray) => total + subArray.length, 0)} bytes`
+  ].join("\n");
+  fileStatus=statusBox.textContent
+  const nonzero=decoded.kinds.reduce((n,k)=>n+(k>0),0);
+  if(nonzero===0)warnings.textContent="\nNo non-unknown map cells were decoded. The file may use a newer or different stream layout.";
+  renderCanvas=await drawMap(decoded,h);//fit();
+  downloadButton.disabled = false;
+ }catch(err){
+  statusBox.textContent="Could not decode file:\n"+err.message+"\n"+err.stack;
+  metaBox.textContent="—";
+  warnings.textContent="\nThe parser stopped rather than guessing past an invalid structure.";
+  renderCanvas=null;
+  statusBox.textContent+=`\n${file.name}`
+  statusBox.textContent+=`\n${(bytes.length/1024).toFixed(1)} KiB file`
+  try{statusBox.textContent+=` · ${(data.reduce((total, subArray) => total + subArray.length, 0)/1024/1024).toFixed(1)} MiB decompressed`
+  statusBox.textContent+=`\n${explored.toLocaleString()}`
+  }catch{statusBox.textContent+=` · ??? MiB decompressed\n???`}
+  try{statusBox.textContent+=` / ${(h.width*h.height).toLocaleString()} cells classified as explored`
+  statusBox.textContent+=` (${(explored/(h.width*h.height)*100).toFixed(2)}%)`
+  }catch{statusBox.textContent+=` / ??? cells classified as explored (???%)`}
+  try{statusBox.textContent+=`\n${decoded.records.toLocaleString()} RLE records`;
+  }catch{statusBox.textContent+=`\n??? records`}
+  statusBox.textContent+="\n"+blockCount+" blocks\n"+(chunkCount-1)+" chunks"
+  metaBox.textContent=[
+   `Format version: ${h.version}${h.versionNice} (raw 0x${h.rawVersion.toString(16)})`,
+   `Magic: ${h.magic} · file type: ${h.fileType}`,
+   `Revision: ${h.revision} · favorite: ${h.favorite}`,
+   `World: ${h.worldName}`,
+   `World ID: ${h.worldId}`,
+   `Dimensions: ${h.width} × ${h.height}`,
+   `Tile lookup entries: ${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallSubCount}`,
+   //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
+   `Liquids: ${h.liquidCount}`,
+   `sky: ${h.skyCount}`,
+   `dirt: ${h.dirtCount}`,
+   `rock: ${h.rockCount}`,
+   `Header/data offset: ${h.dataOffset}`,
+   `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
+   `deflateded stream: ${data.reduce((total, subArray) => total + subArray.length, 0)} bytes`
+  ].join("\n");
+  fileStatus=statusBox.textContent
+  paint()
+  downloadButton.disabled = true;
+ }
+});
+document.getElementById("fit").onclick=fit;document.getElementById("zoomIn").onclick=()=>zoom(1.5);document.getElementById("zoomOut").onclick=()=>zoom(1/1.5);
+document.getElementById("light").addEventListener("change",async ()=>{if(mapState){renderCanvas=await drawMap(mapState.decoded,mapState.h);paint()}});
+document.getElementById("debug").addEventListener("change",async ()=>{if(mapState){renderCanvas=await drawMap(mapState.decoded,mapState.h);paint()}});
+document.getElementById("mystery").addEventListener("change",async ()=>{if(mapState){renderCanvas=await drawMap(mapState.decoded,mapState.h);paint()}});
+// Track active pointers for mouse, touch and pen.
+const activePointers=new Map();
+let gesture=null;
+function distance(a,b){
+ return Math.hypot(a.x-b.x,a.y-b.y);
+}
+function midpoint(a,b){
+ return {
+   x:(a.x+b.x)/2,
+   y:(a.y+b.y)/2
+ };
+}
+function getLocalPointer(e){
+ const r=stage.getBoundingClientRect();
+ return {x:e.clientX-r.left,y:e.clientY-r.top};
+}
+function beginGesture(){
+ const pts=[...activePointers.values()];
+ if(pts.length===1){
+   const p=pts[0];
+   gesture={
+     mode:"pan",
+     x:p.x,y:p.y,
+     ox:offsetX,oy:offsetY
+   };
+ }else if(pts.length===2){
+   const a=pts[0],b=pts[1];
+   const mid=midpoint(a,b);
+   gesture={
+     mode:"pinch",
+     distance:Math.max(1,distance(a,b)),
+     scale,
+     mid,
+     ox:offsetX,
+     oy:offsetY,
+     worldX:(mid.x-offsetX)/scale,
+     worldY:(mid.y-offsetY)/scale
+   };
+ }
+}
+stage.addEventListener("wheel",e=>{
+ e.preventDefault();
+ const p=getLocalPointer(e);
+ zoom(e.deltaY<0?1.15:1/1.15,p.x,p.y);
+ showCell(e.clientX,e.clientY);
+},{passive:false});
+stage.addEventListener("pointerdown",e=>{
+ stage.setPointerCapture(e.pointerId);
+ const p=getLocalPointer(e);
+ activePointers.set(e.pointerId,p);
+ if(activePointers.size===1){
+   showCell(e.clientX,e.clientY);
+ }
+ beginGesture();
+});
+stage.addEventListener("pointermove",e=>{
+ const p=getLocalPointer(e);
+ if(activePointers.has(e.pointerId)){
+   activePointers.set(e.pointerId,p);
+ }
+ showCell(e.clientX,e.clientY);
+ const pts=[...activePointers.values()];
+ if(pts.length===1 && gesture?.mode==="pan"){
+   offsetX=gesture.ox+p.x-gesture.x;
+   offsetY=gesture.oy+p.y-gesture.y;
+   paint();
+ }else if(pts.length===2 && gesture?.mode==="pinch"){
+   const a=pts[0],b=pts[1];
+   const mid=midpoint(a,b);
+   const dist=Math.max(1,distance(a,b));
+   scale=Math.max(.025,Math.min(80,gesture.scale*dist/gesture.distance));
+   // Keep the original map position beneath the fingers.
+   offsetX=mid.x-gesture.worldX*scale;
+   offsetY=mid.y-gesture.worldY*scale;
+   paint();
+ }
+});
+function endPointer(e){
+ activePointers.delete(e.pointerId);
+ if(activePointers.size===0){
+   gesture=null;
+ }else{
+   beginGesture();
+ }
+}
+stage.addEventListener("pointerup",endPointer);
+stage.addEventListener("pointercancel",endPointer);
+stage.addEventListener("lostpointercapture",endPointer);
+stage.addEventListener("pointerleave",e=>{if(activePointers.size===0){pointerInfo.textContent="Pointer: outside map"}});
+// Download the generated map as a full-resolution PNG.
+const downloadButton = document.getElementById("download");
+downloadButton.addEventListener("click", () => {
+  if (!renderCanvas || !mapState) return;
+  renderCanvas.toBlob(blob => {
+    if (!blob) {
+      alert("Could not generate PNG.");
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const worldName = mapState.h.worldName
+      .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
+      .trim() || "Terraria_Map";
+    a.href = url;
+    a.download = worldName + " " + mapState.h.worldId + " " + mapState.h.revision + ".png";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, "image/png");
+});
+new ResizeObserver(resize).observe(stage);resize();
+</script>
+</body>
+</html>
