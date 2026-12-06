@@ -165,7 +165,7 @@ function parseHeader(bytes){
  while(type<=wallOptions.length){
   if(tableLoaded){
    try{
-    if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&(type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152||version<280)){
+    if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&(type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152&&type+typeCorrection!==245&&type+typeCorrection!==315&&type+typeCorrection!==317||version<329)){
      typeCorrection++
      while(walls[type+typeCorrection].colors.length==0){
       typeCorrection++
@@ -237,6 +237,7 @@ function parseCells(data,h){
     let rawType=type
     let subType=0
     let kind=0
+    try{
     if(type==0){
      
     }else{
@@ -247,13 +248,13 @@ function parseCells(data,h){
       type=h.tileTypeLookUp[type][0]
      }else{
       type-=tileSubCount-7
-      if(type<=wallSubCount-(h.version>280?11:16)){
+      if(type<=wallSubCount-(h.version>329?11:16)){
        kind=2
        type--
        subType=h.wallTypeLookUp[type][1]
        type=h.wallTypeLookUp[type][0]
       }else{
-       type-=wallSubCount-(h.version>280?11:16)
+       type-=wallSubCount-(h.version>329?11:16)
        if(type<=h.liquidCount){
         kind=3
        }else{
@@ -283,6 +284,7 @@ function parseCells(data,h){
       }
      }
     }
+    }catch{}
     const light=r.u8()
     let color=r.u8()
     //color=0
