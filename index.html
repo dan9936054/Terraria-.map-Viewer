@@ -258,13 +258,13 @@ function parseCells(data,h){
       type=h.tileTypeLookUp[type][0]
      }else{
       type-=tileSubCount-7
-      if(type<=wallSubCount-(h.version>329?11:16)){
+      if(type<=wallSubCount-(h.version>328?11:16)){
        kind=2
        type--
        subType=h.wallTypeLookUp[type][1]
        type=h.wallTypeLookUp[type][0]
       }else{
-       type-=wallSubCount-(h.version>329?11:16)
+       type-=wallSubCount-(h.version>328?11:16)
        if(type<=h.liquidCount){
         kind=3
        }else{
