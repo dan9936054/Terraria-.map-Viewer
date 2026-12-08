@@ -82,7 +82,8 @@
 
 <p class="p3">Unexplored or unavailable cells may remain transparent or appear as empty areas, depending on the decoded map data and selected rendering mode.</p>
 
-<p class="p3">The </span><code>lookup.json</code><span class="s2"> file provides additional information used to identify tile types, wall types, paints, liquids, and other map data.</p>
+<p class="p3">The </span><code>lookup.json</code><span class="s2"> file provides additional information used to identify tile types, wall types, paints, liquids, and other map data. it also keeps the colors up to date.<br>
+<a href="https://github.com/AnonUserGuy/terraria-minimap-data">more info</a> </p>
 
 <h2><span class="s1"><b>Technical details</b></span></h2>
 
