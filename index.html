@@ -254,13 +254,13 @@ function parseCells(data,h){
       type=h.tileTypeLookUp[type][0]
      }else{
       type-=tileSubCount-7
-      if(type<=wallSubCount-(h.version>328?11:16)){
+      if(type<=wallSubCount-(h.version>317?11:16)){
        kind=2
        type--
        subType=h.wallTypeLookUp[type][1]
        type=h.wallTypeLookUp[type][0]
       }else{
-       type-=wallSubCount-(h.version>328?11:16)
+       type-=wallSubCount-(h.version>317?11:16)
        if(type<=h.liquidCount){
         kind=3
        }else{
@@ -628,7 +628,8 @@ function screenToMap(clientX,clientY){
 function getName(kind,type,subType,color,light){
  let kindName=""
  let typeName=""
- let subTypeName=""
+ let subTypeCount=""
+ let OtherInfo=""
  let colorName=""
  if(!mapState.h.modern){
   switch(kind){
@@ -663,8 +664,8 @@ function getName(kind,type,subType,color,light){
   switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
    case 0: typeName="no data";break//no data
    case 1: typeName="unseen";break;//-1//0//unseen
-   case 2: typeName=tiles[type].name;break;//0//1////tile
-   case 3: typeName=walls[type].name;break;//1//2//wall
+   case 2: typeName=tiles[type].name;subTypeCount=tiles[type].colors.length;OtherInfo=tiles[type];break;//0//1////tile
+   case 3: typeName=walls[type].name;subTypeCount=walls[type].colors.length;OtherInfo=walls[type];break;//1//2//wall
    case 4: typeName=liquids[type-1].name;break;//2//3//liquid
    case 5: typeName="";break;//3//4//sky
    case 6: typeName="";break;//4//5//underground
@@ -679,9 +680,9 @@ function getName(kind,type,subType,color,light){
  }
  if(kindName!==""){kindName="("+kindName+")"}
  if(typeName!==""){typeName="("+typeName+")"}
- if(subTypeName!==""){subTypeName="("+subTypeName+")"}
+ if(subTypeCount!==""){subTypeCount=" out of "+(subTypeCount-1)}
  if(colorName!==""){colorName="("+colorName+")"}
- return{kindName,typeName,subTypeName,colorName}
+ return{kindName,typeName,subTypeCount,colorName,OtherInfo}
 }
 // Display the information under the pointer.
 function showCell(clientX,clientY){
@@ -701,10 +702,21 @@ function showCell(clientX,clientY){
    `Index: ${i}\n<br>`+
    `Raw ID (rawType): ${d.rawTypes[i]}\n<br>`+
    `Kind: ${d.kinds[i]-1}${n.kindName}\n<br>`+
-   `Type: ${d.types[i]}${n.typeName}\n<br>`+
-   `Subtype: ${d.subTypes[i]}${n.subTypeName}\n<br>`+
+   `Type: ${d.types[i]}${n.typeName}\n<br>`;
+ if(n.OtherInfo!==""&&n.OtherInfo.type!==undefined&&"("+n.OtherInfo.type+")"!==n.typeName){
+  pointerInfo.innerHTML+=`Group: ${n.OtherInfo.type}\n<br>`
+ }
+ pointerInfo.innerHTML+=
+   `Subtype: ${d.subTypes[i]}${n.subTypeCount}\n<br>`+
    `Light: ${d.lights[i]}\n<br>`+
    `Color: ${d.colors[i]}${n.colorName}`;
+ if(n.OtherInfo){
+  for(var item in n.OtherInfo){
+   if(item!=="name"&&item!=="colors"&&(item!=="type"||"("+n.OtherInfo.type+")"==n.typeName)){
+    pointerInfo.innerHTML+="\n<br>"+(item=="type"?"Group":item)+":"+n.OtherInfo[item]
+   }
+  }
+ }
 }
 fileInput.addEventListener("change",async e=>{
  const file=e.target.files[0];if(!file)return;
@@ -727,7 +739,7 @@ fileInput.addEventListener("change",async e=>{
  let end=0
  let explored
  try{
-  bytes=new Uint8Array(await file.arrayBuffer())//,
+  bytes=new Uint8Array(await file.arrayBuffer())
   h=parseHeader(bytes);
   const c=document.createElement("canvas");c.width=h.width;c.height=h.height;
   renderCanvas=c;fit();
@@ -742,7 +754,6 @@ fileInput.addEventListener("change",async e=>{
    `Dimensions: ${h.width} × ${h.height}`,
    `Tile lookup entries: ${h.tileCount}/${h.tileSubCount}`,
    `Wall lookup entries: ${h.wallCount}/${h.wallSubCount}`,
-   //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
    `Liquids: ${h.liquidCount}`,
    `sky: ${h.skyCount}`,
    `dirt: ${h.dirtCount}`,
@@ -770,7 +781,8 @@ fileInput.addEventListener("change",async e=>{
    if((end-4)==0){
     end=4
     padding++
-    data[data.length]=[]
+    data[data.length-1]=new Uint8Array(data[data.length-1])
+    data[data.length]=[]//new Uint8Array([])
    }else{
     chunkCount++
    }
@@ -782,9 +794,10 @@ fileInput.addEventListener("change",async e=>{
     }
    }
   }
-  for(i in data){
-   data[i]=new Uint8Array(data[i])
-  }
+  data[data.length-1]=new Uint8Array(data[data.length-1])
+  //for(i in data){
+  // data[i]=new Uint8Array(data[i])
+  //}
   decoded=parseCells(data,h);
   mapState={h,decoded,fileSize:bytes.length};
   if(h.modern){
@@ -814,7 +827,7 @@ fileInput.addEventListener("change",async e=>{
   fileStatus=statusBox.textContent
   const nonzero=decoded.kinds.reduce((n,k)=>n+(k>0),0);
   if(nonzero===0)warnings.textContent="\nNo non-unknown map cells were decoded. The file may use a newer or different stream layout.";
-  renderCanvas=await drawMap(decoded,h);//fit();
+  renderCanvas=await drawMap(decoded,h);
   downloadButton.disabled = false;
  }catch(err){
   statusBox.textContent="Could not decode file:\n"+err.message+"\n"+err.stack;
@@ -841,7 +854,6 @@ fileInput.addEventListener("change",async e=>{
    `Dimensions: ${h.width} × ${h.height}`,
    `Tile lookup entries: ${h.tileCount}/${h.tileSubCount}`,
    `Wall lookup entries: ${h.wallCount}/${h.wallSubCount}`,
-   //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
    `Liquids: ${h.liquidCount}`,
    `sky: ${h.skyCount}`,
    `dirt: ${h.dirtCount}`,
