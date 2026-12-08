@@ -128,14 +128,14 @@ function parseHeader(bytes){
  if(tileCount<0||wallCount<0||tileCount>8192||wallCount>8192)throw Error("Implausible tile/wall lookup counts");
  const tileMulti=bits(r,tileCount),wallMulti=bits(r,wallCount);
  const tileOptions=new Uint8Array(tileCount),wallOptions=new Uint8Array(wallCount);
- for(let i=0;i<tileCount;i++)if(tileMulti[i])tileOptions[i]=r.u8();
+ for(let i=0;i<tileCount;i++)if(tileMulti[i]){tileOptions[i]=r.u8()}else{tileOptions[i]=1}
  let tileTypeLookUp = []
  var type=0
  var typeCorrection=0
  var subType=0
  const tiles=lookuptable.tiles||[]
  while(type<=tileOptions.length){
-  if(tableLoaded){
+  if(tableLoaded&&false){
    try{
     if(type+typeCorrection<=tiles.length&&tiles[type+typeCorrection].colors.length==0){
      typeCorrection++
@@ -144,7 +144,7 @@ function parseHeader(bytes){
      }
     }
    }catch{}
-  }else{
+  }else if(false){
    switch(type+typeCorrection){
     case 127: typeCorrection++;break;
     case 135: typeCorrection++;break;
@@ -153,7 +153,7 @@ function parseHeader(bytes){
   }
   if(type+typeCorrection>tileOptions.length){
    tileTypeLookUp.push([type+typeCorrection,0])
-  }else if(tileOptions[type+typeCorrection]==0){
+  }else if(tileOptions[type+typeCorrection]==1){
    tileTypeLookUp.push([type+typeCorrection,0])
   }else{
    subType=0
@@ -164,14 +164,14 @@ function parseHeader(bytes){
   }
   type++
  }
- for(let i=0;i<wallCount;i++)if(wallMulti[i])wallOptions[i]=r.u8();
+ for(let i=0;i<wallCount;i++)if(wallMulti[i]){wallOptions[i]=r.u8()}else{wallOptions[i]=1}
  let wallTypeLookUp = []
  var type=0
  var typeCorrection=0
  var subType=0
  const walls=lookuptable.walls||[]
  while(type<=wallOptions.length){
-  if(tableLoaded){
+  if(tableLoaded&&false){
    try{
     if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&(type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152&&type+typeCorrection!==245&&type+typeCorrection!==315&&type+typeCorrection!==317||version<=315)){
      typeCorrection++
@@ -181,16 +181,16 @@ function parseHeader(bytes){
     }
    }catch{}
   }
-  if(type+typeCorrection==20){
+  if(type+typeCorrection==20&&false){
    typeCorrection++
   }
   if(type+typeCorrection>wallOptions.length){
    tileTypeLookUp.push([type+typeCorrection,0])
-  }else if(wallOptions[type+typeCorrection-1]==0){
+  }else if(wallOptions[type+typeCorrection]==1){
    wallTypeLookUp.push([type+typeCorrection,0])
   }else{
    subType=0
-   while(subType<wallOptions[type+typeCorrection-1]){
+   while(subType<wallOptions[type+typeCorrection]){
     wallTypeLookUp.push([type+typeCorrection,subType])
     subType++
    }
@@ -356,9 +356,9 @@ function colorFor(kind,type,subType,rawType,color,light){
     switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
      case 0: return null;//no data
      case 1: rgb=[255,0,0];break;//-1//0//unseen
-     case 2: rgb=tiles[type].colors[subType]||tiles[type].colors||[0,255,0];break;//0//1////tile
-     case 3: rgb=walls[type].colors[subType]||walls[type].colors||[255,255,255];break;//1//2//wall
-     case 4: rgb=liquids[type-1].color||[0,0,255];break;//2//3//liquid
+     case 2: rgb=(tiles.length>type?tiles[type].colors[subType]||tiles[type].colors:false)||[0,255,0];break;//0//1////tile
+     case 3: rgb=(walls.length>type?walls[type].colors[subType]||walls[type].colors:false)||[255,255,255];break;//1//2//wall
+     case 4: rgb=(liquids.length>type?liquids[type-1].color:false)||[0,0,255];break;//2//3//liquid
      case 5: rgb=blendRGB(lookuptable.sky.min,lookuptable.sky.max,type/256);break;//3//4//sky
      case 6: rgb=blendRGB(lookuptable.dirt.min,lookuptable.dirt.max,type/256);break;//4//5//underground
      case 7: rgb=blendRGB(lookuptable.rock.min,lookuptable.rock.max,type/256);break;//5//6//cavarns
@@ -455,7 +455,7 @@ function colorFor(kind,type,subType,rawType,color,light){
       default: rgb=[256,0,256];break;//unknown
      };break;
     case 3: //1//2//wall
-     switch(type){
+     switch(type+1){
       case 0: rgb=[100,100,100];break;//stone
       case 1: rgb=[0x58,0x3d,0x2e];break;//dirt
       case 2: rgb=[0x3d,0x3a,0x4e];break;//ebonstone
@@ -628,6 +628,7 @@ function screenToMap(clientX,clientY){
 function getName(kind,type,subType,color,light){
  let kindName=""
  let typeName=""
+ let subTypeCountExpected=""
  let subTypeCount=""
  let OtherInfo=""
  let colorName=""
@@ -664,9 +665,9 @@ function getName(kind,type,subType,color,light){
   switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
    case 0: typeName="no data";break//no data
    case 1: typeName="unseen";break;//-1//0//unseen
-   case 2: typeName=tiles[type].name;subTypeCount=tiles[type].colors.length;OtherInfo=tiles[type];break;//0//1////tile
-   case 3: typeName=walls[type].name;subTypeCount=walls[type].colors.length;OtherInfo=walls[type];break;//1//2//wall
-   case 4: typeName=liquids[type-1].name;break;//2//3//liquid
+   case 2: typeName=(tiles.length>type?tiles[type].name:"UNKNOWN TILE");subTypeCountExpected=tiles[type].colors.length;OtherInfo=tiles[type];break;//0//1////tile
+   case 3: typeName=(tiles.length>type?walls[type].name:"UNKNOWN WALL");;subTypeCountExpected=walls[type].colors.length;OtherInfo=walls[type];break;//1//2//wall
+   case 4: typeName=(liquids.length>type?liquids[type-1].name:"UNKNOWN LIQUID");break;//2//3//liquid
    case 5: typeName="";break;//3//4//sky
    case 6: typeName="";break;//4//5//underground
    case 7: typeName="";break;//5//6//cavarns
@@ -678,9 +679,18 @@ function getName(kind,type,subType,color,light){
   }catch{}
   }catch{typeName="broken"}
  }
+ switch(((kind-1)+(type-0)+(color-0)+(light-0)==0&&document.getElementById("light").checked?0:kind)){
+  case 2: subTypeCount=mapState.h.tileOptions[type];break;//0//1////tile
+  case 3: subTypeCount=mapState.h.wallOptions[type];break;//1//2//wall
+  default:subTypeCount="";break;//unknown
+ }
  if(kindName!==""){kindName="("+kindName+")"}
  if(typeName!==""){typeName="("+typeName+")"}
- if(subTypeCount!==""){subTypeCount=" out of "+(subTypeCount-1)}
+ if(subTypeCountExpected!==""){
+  subTypeCount=" out of "+(subTypeCountExpected-1)+(subTypeCount!==subTypeCountExpected?" or "+(subTypeCount-1):"")
+ }else if(subTypeCount!==""){
+  subTypeCount=" out of "+(subTypeCount-1)
+ }
  if(colorName!==""){colorName="("+colorName+")"}
  return{kindName,typeName,subTypeCount,colorName,OtherInfo}
 }
