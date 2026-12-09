@@ -123,6 +123,15 @@ function parseHeader(bytes){
  if(magic!=="relogic")throw Error('Bad magic string: "'+magic+'"');
  if(fileType!==1)throw Error("Unexpected file type "+fileType+" (expected 1 for map)"+"[decoded info:"+rawVersion+versionNice+"]");
  const worldName=r.str7(),worldId=r.i32(),height=r.i32(),width=r.i32();
+ let worldSeed=(BigInt(1585239219) * BigInt(worldId) + BigInt(729323790)) % BigInt(2147483647)//inverse world-seed ore calculation formula
+ let worldSizeName=""
+ if(width+" × "+height=="4200 × 1200"){
+  worldSizeName="small"
+ }else if(width+" × "+height=="6400 × 1800"){
+  worldSizeName="medium"
+ }else if(width+" × "+height=="8400 × 2400"){
+  worldSizeName="large"
+ }
  if(width<1||height<1||width*height>100000000)throw Error("Implausible map dimensions: "+width+" × "+height);
  const tileCount=r.i16(),wallCount=r.i16(),liquidCount=r.i16(),skyCount=r.i16(),dirtCount=r.i16(),rockCount=r.i16();
  if(tileCount<0||wallCount<0||tileCount>8192||wallCount>8192)throw Error("Implausible tile/wall lookup counts");
@@ -197,7 +206,7 @@ function parseHeader(bytes){
   }
   type++
  }
- return {version,versionNice,rawVersion,modern,magic,fileType,revision,favorite,worldName,worldId,width,height,tileCount,wallCount,liquidCount,skyCount,dirtCount,rockCount,tileOptions,tileTypeLookUp,wallOptions,wallTypeLookUp,dataOffset:r.p};
+ return {version,versionNice,rawVersion,modern,magic,fileType,revision,favorite,worldName,worldId,worldSeed,width,height,worldSizeName,tileCount,wallCount,liquidCount,skyCount,dirtCount,rockCount,tileOptions,tileTypeLookUp,wallOptions,wallTypeLookUp,dataOffset:r.p};
 }
 function parseCells(data,h){
  const total=h.width*h.height;
@@ -205,8 +214,10 @@ function parseCells(data,h){
  let records=0;
  let test=""
  let pos=0
- const tileSubCount = h.tileOptions.reduce((t, c) => t + (c!==0?c:1), 0);
- const wallSubCount = h.wallOptions.reduce((t, c) => t + (c!==0?c:1), 0);
+ const tileSubCount = h.tileOptions.reduce((t, c) => t + (c!==0?c:0), 0);
+ const wallSubCount = h.wallOptions.reduce((t, c) => t + (c!==0?c:0), 0);
+ const tileTypeUniqueCount = h.tileOptions.reduce((t, c) => t + (c===0?1:0), 0);
+ const wallTypeUniqueCount = h.wallOptions.reduce((t, c) => t + (c===0?1:0), 0);
  for(var i in data){
   if(h.modern){
    offsets.push([i,data[i].length/4,pos])
@@ -248,19 +259,19 @@ function parseCells(data,h){
      
     }else{
      type-=1
-     if(type<=tileSubCount-7){
+     if(type<=tileSubCount-1){//-7){
       kind=1
       subType=h.tileTypeLookUp[type][1]
       type=h.tileTypeLookUp[type][0]
      }else{
-      type-=tileSubCount-7
-      if(type<=wallSubCount-(h.version>317?11:16)){
+      type-=tileSubCount-1//-7
+      if(type<=wallSubCount){//-(h.version>317?11:16)){
        kind=2
        type--
        subType=h.wallTypeLookUp[type][1]
        type=h.wallTypeLookUp[type][0]
       }else{
-       type-=wallSubCount-(h.version>317?11:16)
+       type-=wallSubCount//-(h.version>317?11:16)
        if(type<=h.liquidCount){
         kind=3
        }else{
@@ -753,17 +764,18 @@ fileInput.addEventListener("change",async e=>{
   h=parseHeader(bytes);
   const c=document.createElement("canvas");c.width=h.width;c.height=h.height;
   renderCanvas=c;fit();
-  h.tileSubCount = h.tileOptions.reduce((t, c) => t + (c!==0?c:1), 0);
-  h.wallSubCount = h.wallOptions.reduce((t, c) => t + (c!==0?c:1), 0);
+  h.tileSubCount = "+"+h.tileOptions.reduce((t, c) => t + (c>1?c-1:0), 0)+"-"+h.tileOptions.reduce((t, c) => t + (c==0?1:0), 0);
+  h.wallSubCount = "+"+h.wallOptions.reduce((t, c) => t + (c>1?c-1:0), 0)+"-"+h.wallOptions.reduce((t, c) => t + (c==0?1:0), 0);
   metaBox.textContent=[
    `Format version: ${h.version}${h.versionNice} (raw 0x${h.rawVersion.toString(16)})`,
    `Magic: ${h.magic} · file type: ${h.fileType}`,
    `Revision: ${h.revision} · favorite: ${h.favorite}`,
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
-   `Dimensions: ${h.width} × ${h.height}`,
-   `Tile lookup entries: ${h.tileCount}/${h.tileSubCount}`,
-   `Wall lookup entries: ${h.wallCount}/${h.wallSubCount}`,
+   `World seed: ${h.worldSeed}`,
+   `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
+   `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
    `Liquids: ${h.liquidCount}`,
    `sky: ${h.skyCount}`,
    `dirt: ${h.dirtCount}`,
@@ -822,9 +834,10 @@ fileInput.addEventListener("change",async e=>{
    `Revision: ${h.revision} · favorite: ${h.favorite}`,
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
-   `Dimensions: ${h.width} × ${h.height}`,
-   `Tile lookup entries: ${h.tileCount}/${h.tileSubCount}`,
-   `Wall lookup entries: ${h.wallCount}/${h.wallSubCount}`,
+   `World seed: ${h.worldSeed}`,
+   `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
+   `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
    //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
    `Liquids: ${h.liquidCount}`,
    `sky: ${h.skyCount}`,
@@ -861,9 +874,10 @@ fileInput.addEventListener("change",async e=>{
    `Revision: ${h.revision} · favorite: ${h.favorite}`,
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
-   `Dimensions: ${h.width} × ${h.height}`,
-   `Tile lookup entries: ${h.tileCount}/${h.tileSubCount}`,
-   `Wall lookup entries: ${h.wallCount}/${h.wallSubCount}`,
+   `World seed: ${h.worldSeed}`,
+   `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
+   `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
+   `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
    `Liquids: ${h.liquidCount}`,
    `sky: ${h.skyCount}`,
    `dirt: ${h.dirtCount}`,
@@ -985,7 +999,7 @@ downloadButton.addEventListener("click", () => {
       .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
       .trim() || "Terraria_Map";
     a.href = url;
-    a.download = worldName + " " + mapState.h.worldId + " " + mapState.h.revision+ " " + mapState.h.version+mapState.h.versionNice + ".png";
+    a.download = worldName + " " + mapState.h.worldId+" "+mapState.h.worldSeed + " " + mapState.h.revision+ " " + mapState.h.version+mapState.h.versionNice + ".png";
     document.body.appendChild(a);
     a.click();
     a.remove();
