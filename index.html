@@ -97,6 +97,91 @@ async function inflate(bytes,modern){
  }
 }
 function bits(r,n){let a=new Uint8Array(n),v=0,bit=8;for(let i=0;i<n;i++){if(bit===8){v=r.u8();bit=0}a[i]=(v>>bit)&1;bit++}return a}
+function pow(base, exp, mod) {
+  if (mod === undefined) {
+    return base ** exp;
+  }
+
+  base = BigInt(base);
+  exp = BigInt(exp);
+  mod = BigInt(mod);
+
+  if (mod <= 0n) {
+    throw new RangeError("pow() 3rd argument cannot be negative or zero");
+  }
+  if (mod === 1n) return 0n;
+
+  // Handle negative exponents using the Extended Euclidean Algorithm
+  if (exp < 0n) {
+    base = modInverse(base, mod);
+    exp = -exp;
+  }
+
+  let result = 1n;
+  base = ((base % mod) + mod) % mod; // Ensure positive base
+
+  while (exp > 0n) {
+    if (exp % 2n === 1n) {
+      result = (result * base) % mod;
+    }
+    exp = exp >> 1n;
+    base = (base * base) % mod;
+  }
+
+  return result;
+}
+function modInverse(a, m) {
+  let m0 = m;
+  let y = 0n;
+  let x = 1n;
+
+  a = ((a % m) + m) % m; // Handle negative bases
+
+  while (a > 1n) {
+    if (m === 0n) {
+      throw new RangeError("base is not invertible for the given modulus");
+    }
+    let q = a / m;
+    let t = m;
+
+    m = a % m;
+    a = t;
+    t = y;
+
+    y = x - q * y;
+    x = t;
+  }
+
+  if (a !== 1n) {
+    throw new RangeError("base is not invertible for the given modulus");
+  }
+
+  return x < 0n ? x + m0 : x;
+}
+function getOreFromSeed(Seed,f,c){
+ const mod = (n, d) => ((n % d) + d) % d;
+ return(mod(Seed*f+c,BigInt(2147483647))>BigInt(1073741823))
+}
+function getSeedInfo(Seed,fcTable){
+ let info=""
+ for(var i in fcTable){
+  var Info=getOreFromSeed(Seed,fcTable[i][0],fcTable[i][1])
+  if(i==0){
+   info+=(Info?"Co1":"Ti0")
+  }else if(i==1){
+   info+=(Info?"Ir1":"Le0")
+  }else if(i==2){
+   info+=(Info?"Si1":"Tu0")
+  }else if(i==3){
+   info+=(Info?"Go1":"Pl0")
+  }else if(i==4){
+   info+=(Info?"De1":"Cr0")
+  }else{
+   info+=(Info?1:0)
+  }
+ }
+ return(info)
+}
 function parseHeader(bytes){
  const r=new Reader(bytes),rawVersion=r.u32(),version=rawVersion&0x7fff,modern=(rawVersion&0x8000)>0;
  let versionNice=""
@@ -123,7 +208,32 @@ function parseHeader(bytes){
  if(magic!=="relogic")throw Error('Bad magic string: "'+magic+'"');
  if(fileType!==1)throw Error("Unexpected file type "+fileType+" (expected 1 for map)"+"[decoded info:"+rawVersion+versionNice+"]");
  const worldName=r.str7(),worldId=r.i32(),height=r.i32(),width=r.i32();
- let worldSeed=(BigInt(1585239219) * BigInt(worldId) + BigInt(729323790)) % BigInt(2147483647)//inverse world-seed ore calculation formula
+ const mod = (n, d) => ((n % d) + d) % d;
+ const M = BigInt(2147483647)
+ let worldSeed=[]
+ let fcTable=[
+  [BigInt(1476289907),BigInt(1358625013),230],//1.4.0.5
+  [BigInt(1117239683),BigInt(1008269081),244],//1.4.3.2
+  [BigInt(1503178135),BigInt(2109153755),""],
+  [BigInt(1341148412),BigInt(65212616),269],//1.4.4
+  [BigInt(902714229),BigInt(1851925803),""],
+  [BigInt(1331438416),BigInt(2137491580),329]//1.4.6.2
+ ]
+ let tableIndex=0
+ while(fcTable.length>tableIndex&&(true||tableIndex==0||fcTable[tableIndex-1][2]==""||fcTable[tableIndex-1][2]<version)){
+  let f = fcTable[tableIndex][0]
+  let c = fcTable[tableIndex][1]
+
+  let f_inv = BigInt(pow(f, -1, M))
+  let c_inv = mod((-c * f_inv),M)
+  worldSeed[tableIndex]=[]
+  let seed=(f_inv * BigInt(worldId) + c_inv) % M
+  worldSeed[tableIndex][0]=(seed)+""
+  worldSeed[tableIndex][1]=getSeedInfo(seed,fcTable)
+  worldSeed[tableIndex][2]=fcTable[tableIndex][2]
+  tableIndex++
+ }
+ //let worldSeed=(BigInt(1585239219) * BigInt(worldId) + BigInt(729323790)) % BigInt(2147483647)//inverse world-seed ore calculation formula
  let worldSizeName=""
  if(width+" × "+height=="4200 × 1200"){
   worldSizeName="small"
@@ -369,7 +479,7 @@ function colorFor(kind,type,subType,rawType,color,light){
      case 1: rgb=[255,0,0];break;//-1//0//unseen
      case 2: rgb=(tiles.length>type?tiles[type].colors[subType]||tiles[type].colors:false)||[0,255,0];break;//0//1////tile
      case 3: rgb=(walls.length>type?walls[type].colors[subType]||walls[type].colors:false)||[255,255,255];break;//1//2//wall
-     case 4: rgb=(liquids.length>type?liquids[type-1].color:false)||[0,0,255];break;//2//3//liquid
+     case 4: rgb=(liquids.length>=type?liquids[type-1].color:false)||[0,0,255];break;//2//3//liquid
      case 5: rgb=blendRGB(lookuptable.sky.min,lookuptable.sky.max,type/256);break;//3//4//sky
      case 6: rgb=blendRGB(lookuptable.dirt.min,lookuptable.dirt.max,type/256);break;//4//5//underground
      case 7: rgb=blendRGB(lookuptable.rock.min,lookuptable.rock.max,type/256);break;//5//6//cavarns
@@ -678,7 +788,7 @@ function getName(kind,type,subType,color,light){
    case 1: typeName="unseen";break;//-1//0//unseen
    case 2: typeName=(tiles.length>type?tiles[type].name:"UNKNOWN TILE");subTypeCountExpected=tiles[type].colors.length;OtherInfo=tiles[type];break;//0//1////tile
    case 3: typeName=(tiles.length>type?walls[type].name:"UNKNOWN WALL");;subTypeCountExpected=walls[type].colors.length;OtherInfo=walls[type];break;//1//2//wall
-   case 4: typeName=(liquids.length>type?liquids[type-1].name:"UNKNOWN LIQUID");break;//2//3//liquid
+   case 4: typeName=(liquids.length>=type?liquids[type-1].name:"UNKNOWN LIQUID");break;//2//3//liquid
    case 5: typeName="";break;//3//4//sky
    case 6: typeName="";break;//4//5//underground
    case 7: typeName="";break;//5//6//cavarns
@@ -772,8 +882,8 @@ fileInput.addEventListener("change",async e=>{
    `Revision: ${h.revision} · favorite: ${h.favorite}`,
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
-   `World seed: ${h.worldSeed}`,
    `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
+   `World seed: ${h.worldSeed.join("\n")}`,
    `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
    `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
    `Liquids: ${h.liquidCount}`,
@@ -834,8 +944,8 @@ fileInput.addEventListener("change",async e=>{
    `Revision: ${h.revision} · favorite: ${h.favorite}`,
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
-   `World seed: ${h.worldSeed}`,
    `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
+   `World seed: ${h.worldSeed.join("\n")}`,
    `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
    `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
    //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
@@ -874,7 +984,7 @@ fileInput.addEventListener("change",async e=>{
    `Revision: ${h.revision} · favorite: ${h.favorite}`,
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
-   `World seed: ${h.worldSeed}`,
+   `World seed: ${h.worldSeed.join("\n")}`,
    `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
    `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
    `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
@@ -999,7 +1109,7 @@ downloadButton.addEventListener("click", () => {
       .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
       .trim() || "Terraria_Map";
     a.href = url;
-    a.download = worldName + " " + mapState.h.worldId+" "+mapState.h.worldSeed + " " + mapState.h.revision+ " " + mapState.h.version+mapState.h.versionNice + ".png";
+    a.download = worldName + " " + mapState.h.worldId+" "+mapState.h.worldSeed.join("\n") + " " + mapState.h.revision+ " " + mapState.h.version+mapState.h.versionNice + ".png";
     document.body.appendChild(a);
     a.click();
     a.remove();
