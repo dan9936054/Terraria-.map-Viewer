@@ -158,26 +158,108 @@ function modInverse(a, m) {
 
   return x < 0n ? x + m0 : x;
 }
-function getOreFromSeed(Seed,f,c){
- const mod = (n, d) => ((n % d) + d) % d;
- return(mod(Seed*f+c,BigInt(2147483647))>BigInt(1073741823))
+function setSeed(seed) {
+    let SeedArray=(new Array(55))
+    for (let i = 0; i < SeedArray.length; i++) {
+        SeedArray[i] = BigInt(0);
+    }
+
+    const num = (BigInt(seed) === BigInt(-2147483648))
+        ? BigInt(2147483647)
+        : BigInt(Math.abs(seed));
+
+    let num2 = BigInt(161803398) - num;
+
+    SeedArray[55] = num2;
+
+    let num3 = BigInt(1);
+
+    for (let j = 1; j < 55; j++) {
+        const num4 = (BigInt(21) * BigInt(j)) % BigInt(55);
+
+        SeedArray[num4] = num3;
+
+        num3 = num2 - num3;
+
+        if (num3 < 0) {
+            num3 += BigInt(2147483647);
+        }
+
+        num2 = SeedArray[num4];
+    }
+
+    for (let k = 1; k < 5; k++) {
+        for (let l = 1; l < 56; l++) {
+            SeedArray[l] -=
+                SeedArray[BigInt(1) + ((BigInt(l) + BigInt(30)) % BigInt(55))];
+
+            if (SeedArray[l] < 0) {
+                SeedArray[l] += BigInt(2147483647);
+            }
+        }
+    }
+    return(SeedArray)
 }
-function getSeedInfo(Seed,fcTable){
- let info=""
- for(var i in fcTable){
-  var Info=getOreFromSeed(Seed,fcTable[i][0],fcTable[i][1])
-  if(i==0){
-   info+=(Info?"Co1":"Ti0")
-  }else if(i==1){
-   info+=(Info?"Ir1":"Le0")
-  }else if(i==2){
-   info+=(Info?"Si1":"Tu0")
-  }else if(i==3){
-   info+=(Info?"Go1":"Pl0")
-  }else if(i==4){
-   info+=(Info?"De1":"Cr0")
+function getSeedValues(seed){
+ const mod = (n, d) => ((n % d) + d) % d;
+ let seedArray1=setSeed(0)
+ let seedArray2=setSeed(1)
+ let i=0
+ let out=[]
+ while(i<55){
+  let value1=mod(seedArray1[i+55-55]-seedArray1[i+55-34],BigInt(2147483647))
+  let value2=mod(seedArray2[i+55-55]-seedArray2[i+55-34],BigInt(2147483647))
+  value2=mod(value2-value1,BigInt(2147483647))
+  out.push([value2,value1])
+  seedArray1.push(value1)
+  seedArray2.push(value2)
+  i++
+ }
+ return(out)
+}
+function getOreFromSeed(Seed,f,c,count,check=0){
+ const mod = (n, d) => ((n % d) + d) % d;
+ //return(mod(Seed*f+c,BigInt(2147483647))>BigInt(2147483647)/BigInt(count))
+  if(check==2){
+   return(mod(Seed*f+c,BigInt(2147483647)))
+  }else if(check==1){
+   return(mod(Seed*f+c,BigInt(2147483647))==(BigInt(2147483647)/BigInt(count)))
   }else{
-   info+=(Info?1:0)
+   return(mod(Seed*f+c,BigInt(2147483647))/(BigInt(2147483647)/BigInt(count)))
+  }
+}
+function getSeedInfo(Seed,fcTable,version,tableIndex){
+ let info=""
+ if(version===""||version===undefined){
+ 
+ }else{
+  info+="\n"
+  let offset=(version>=329?14:12)-1
+  for(var i in fcTable){
+   var Info=getOreFromSeed(Seed,fcTable[i][0],fcTable[i][1],2)
+   if(i<=2){
+    if(i==0){
+     info+=(Info?"Dr1":"Dl0")
+    }else if(i==1){
+     info+=(Info?"Os1":"Or0")
+    }else if(i==2){
+     info+=(Info?"Dp1":"Dg0")
+    }
+   }else if(i==0+offset){
+    info+=(Info?"Co1":"Ti0")
+   }else if(i==1+offset){
+    info+=(Info?"Ir1":"Le0")
+   }else if(i==2+offset){
+    info+=(Info?"Si1":"Tu0")
+   }else if(i==3+offset){
+    info+=(Info?"Go1":"Pl0")
+   }else if(i==4+offset){
+    info+=(Info?"De1":"Cr0")
+   }else if(i==tableIndex+1){
+    info+="Id"+Info
+   }else{
+    info+=(Info?1:0)
+   }
   }
  }
  return(info)
@@ -211,29 +293,33 @@ function parseHeader(bytes){
  const mod = (n, d) => ((n % d) + d) % d;
  const M = BigInt(2147483647)
  let worldSeed=[]
- let fcTable=[
-  [BigInt(1476289907),BigInt(1358625013),230],//1.4.0.5
-  [BigInt(1117239683),BigInt(1008269081),244],//1.4.3.2
-  [BigInt(1503178135),BigInt(2109153755),""],
-  [BigInt(1341148412),BigInt(65212616),269],//1.4.4
-  [BigInt(902714229),BigInt(1851925803),""],
-  [BigInt(1331438416),BigInt(2137491580),329]//1.4.6.2
- ]
+ let fcTable=getSeedValues()
+ fcTable[32].push(233)//1.4.1.1
+ fcTable[19].push(244)//1.4.3.2
+ fcTable[16].push(269)//1.4.4
+ fcTable[29].push(269)//1.4.4
+ fcTable[18].push(329)//1.4.6.2
  let tableIndex=0
- while(fcTable.length>tableIndex&&(true||tableIndex==0||fcTable[tableIndex-1][2]==""||fcTable[tableIndex-1][2]<version)){
+ while(fcTable.length>tableIndex){
   let f = fcTable[tableIndex][0]
   let c = fcTable[tableIndex][1]
 
   let f_inv = BigInt(pow(f, -1, M))
   let c_inv = mod((-c * f_inv),M)
-  worldSeed[tableIndex]=[]
-  let seed=(f_inv * BigInt(worldId) + c_inv) % M
-  worldSeed[tableIndex][0]=(seed)+""
-  worldSeed[tableIndex][1]=getSeedInfo(seed,fcTable)
-  worldSeed[tableIndex][2]=fcTable[tableIndex][2]
+  if(tableIndex>=16&&tableIndex<=32){
+   worldSeed[worldSeed.length]=[]
+   let seed=(f_inv * BigInt(worldId) + c_inv) % M
+   let version=fcTable[tableIndex][2]
+   worldSeed[worldSeed.length-1][0]=seed+""
+   worldSeed[worldSeed.length-1][1]=getSeedInfo(seed,fcTable,version,tableIndex)//13//11
+   worldSeed[worldSeed.length-1][2]=version
+  }
   tableIndex++
  }
  //let worldSeed=(BigInt(1585239219) * BigInt(worldId) + BigInt(729323790)) % BigInt(2147483647)//inverse world-seed ore calculation formula
+ if(version<233){
+  worldSeed=["?????"]
+ }
  let worldSizeName=""
  if(width+" × "+height=="4200 × 1200"){
   worldSizeName="small"
@@ -883,7 +969,6 @@ fileInput.addEventListener("change",async e=>{
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
    `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
-   `World seed: ${h.worldSeed.join("\n")}`,
    `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
    `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
    `Liquids: ${h.liquidCount}`,
@@ -892,6 +977,7 @@ fileInput.addEventListener("change",async e=>{
    `rock: ${h.rockCount}`,
    `Header/data offset: ${h.dataOffset}`,
    `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
+   `World seed: ${h.worldSeed.join("\n")}`
   ].join("\n");
   let start=0
   let padding=0
@@ -945,7 +1031,6 @@ fileInput.addEventListener("change",async e=>{
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
    `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
-   `World seed: ${h.worldSeed.join("\n")}`,
    `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
    `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
    //`Liquids / sky / dirt / rock: ${h.liquidCount} / ${h.skyCount} / ${h.dirtCount} / ${h.rockCount}`,
@@ -955,7 +1040,8 @@ fileInput.addEventListener("change",async e=>{
    `rock: ${h.rockCount}`,
    `Header/data offset: ${h.dataOffset}`,
    `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
-   `deflateded stream: ${data.reduce((total, subArray) => total + subArray.length, 0)} bytes`
+   `deflateded stream: ${data.reduce((total, subArray) => total + subArray.length, 0)} bytes`,
+   `World seed: ${h.worldSeed.join("\n")}`
   ].join("\n");
   fileStatus=statusBox.textContent
   const nonzero=decoded.kinds.reduce((n,k)=>n+(k>0),0);
@@ -984,7 +1070,6 @@ fileInput.addEventListener("change",async e=>{
    `Revision: ${h.revision} · favorite: ${h.favorite}`,
    `World: ${h.worldName}`,
    `World ID: ${h.worldId}`,
-   `World seed: ${h.worldSeed.join("\n")}`,
    `Dimensions: ${h.width} × ${h.height}`+(h.worldSizeName!==""?"("+h.worldSizeName+")":""),
    `Tile lookup entries: ${h.tileCount}${h.tileSubCount}`,
    `Wall lookup entries: ${h.wallCount}${h.wallSubCount}`,
@@ -994,7 +1079,8 @@ fileInput.addEventListener("change",async e=>{
    `rock: ${h.rockCount}`,
    `Header/data offset: ${h.dataOffset}`,
    `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
-   `deflateded stream: ${data.reduce((total, subArray) => total + subArray.length, 0)} bytes`
+   `deflateded stream: ${data.reduce((total, subArray) => total + subArray.length, 0)} bytes`,
+   `World seed: ${h.worldSeed.join("\n")}`
   ].join("\n");
   fileStatus=statusBox.textContent
   paint()
@@ -1109,7 +1195,7 @@ downloadButton.addEventListener("click", () => {
       .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
       .trim() || "Terraria_Map";
     a.href = url;
-    a.download = worldName + " " + mapState.h.worldId+" "+mapState.h.worldSeed.join("\n") + " " + mapState.h.revision+ " " + mapState.h.version+mapState.h.versionNice + ".png";
+    a.download = worldName + " " + mapState.h.worldId + " " + mapState.h.revision+ " " + mapState.h.version+mapState.h.versionNice + ".png";
     document.body.appendChild(a);
     a.click();
     a.remove();
