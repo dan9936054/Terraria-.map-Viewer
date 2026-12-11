@@ -513,8 +513,6 @@ function parseCells(data,h){
      }
     }
     if(kind==2){
-     subType=h.wallTypeLookUp[type][1]
-     type=h.wallTypeLookUp[type][0]
      var index=statsWallVerlookup.findIndex(item=>item[0]>=type)
      if(index!==-1){
       if(statsWalls[index]==undefined){
@@ -609,8 +607,6 @@ function parseCells(data,h){
      }
     }
     if(kind==2){
-     subType=h.wallTypeLookUp[type][1]
-     type=h.wallTypeLookUp[type][0]
      var index=statsWallVerlookup.findIndex(item=>item[0]>=type)
      if(index!==-1){
       if(statsWalls[index]==undefined){
