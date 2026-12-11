@@ -17,8 +17,9 @@ canvas{display:block;image-rendering:pixelated}
 aside{overflow:auto;padding:14px;background:#20242b;border-left:1px solid #3b414b}
 h2{font-size:14px;margin:16px 0 7px;color:#aebbd0}h2:first-child{margin-top:0}
 #status{white-space:pre-wrap;color:#bfc8d5;line-height:1.5}
+#seeds{font:12px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 #meta{font:12px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-small{color:#9da7b5} .warn{color:#ffca78}
+small{color:#9da7b5} .warn{color:#ffca78;white-space:pre-wrap}
 @media(max-width:700px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 190px}aside{border-left:0;border-top:1px solid #3b414b}}
 button:disabled {opacity: 0.4;cursor: not-allowed;}
 </style>
@@ -35,13 +36,13 @@ button:disabled {opacity: 0.4;cursor: not-allowed;}
 <main>
 <div id="stage"><canvas id="view"></canvas><div id="hint">Open a Terraria .map file · Wheel/pinch to zoom · Drag to pan · Hover to inspect IDs</div></div>
 <aside>
+<div id="warnings" class="warn"></div>
 <h2>File information</h2><div id="status">No file loaded.</div>
 <h2>Pointer information</h2>
 <div id="pointerInfo">Move your pointer over the map.</div>
 <h2>Decoded header</h2><div id="meta">—</div>
 <h2>Map tile stats</h2><div id="stats">-</div>
-<h2>Rendering notes</h2><small>The renderer uses category/type-based diagnostic colors, not Terraria's exact in-game map palette. Unexplored cells remain transparent. This is a best-effort decoder for the documented map stream layout.</small>
-<div id="warnings" class="warn"></div>
+<h2>Potential world seeds</h2><div id="seeds">-</div>
 </aside>
 </main>
 <script>
@@ -64,7 +65,7 @@ fetch("./lookup.json")
 <script>
 "use strict";
 const fileInput=document.getElementById("file"), canvas=document.getElementById("view"),ctx=canvas.getContext("2d",{alpha:false});
-const stage=document.getElementById("stage"),statusBox=document.getElementById("status"),metaBox=document.getElementById("meta"),warnings=document.getElementById("warnings"),hint=document.getElementById("hint"),statsBox=document.getElementById("stats");
+const stage=document.getElementById("stage"),statusBox=document.getElementById("status"),metaBox=document.getElementById("meta"),warnings=document.getElementById("warnings"),hint=document.getElementById("hint"),statsBox=document.getElementById("stats"),seedsBox=document.getElementById("seeds");;
 const pointerInfo=document.getElementById("pointerInfo");
 let mapState=null,scale=1,offsetX=0,offsetY=0,drag=null,renderCanvas=null;
 function u32(v){return v>>>0}
@@ -319,7 +320,7 @@ function parseHeader(bytes){
  }
  //let worldSeed=(BigInt(1585239219) * BigInt(worldId) + BigInt(729323790)) % BigInt(2147483647)//inverse world-seed ore calculation formula
  if(version<233){
-  worldSeed=["?????"]
+  //worldSeed=["?????"]
  }
  let worldSizeName=""
  if(width+" × "+height=="4200 × 1200"){
@@ -411,6 +412,60 @@ function parseCells(data,h){
  let records=0;
  let test=""
  let pos=0
+ let stats={}
+ let statsWalls={}
+ const statsTilelookup={
+  6:"iron",
+  7:"copper",
+  8:"gold",
+  9:"silver",
+  22:"demonite",
+  23:"corrupt grass",
+  24:"corrupt plants",
+  25:"ebonstone",
+  37:"meteorite",
+  58:"hellstone",
+  63:"sappire",
+  64:"ruby",
+  65:"emerald",
+  66:"topaz",
+  67:"amethyst",
+  68:"diamond",
+  107:"cobalt",
+  108:"mythril",
+  111:"adamantite",
+  166:"tin",
+  167:"lead",
+  168:"tungsten",
+  169:"platinum",
+  178:"gems",
+  199:"crimson grass",
+  201:"crimson plants",
+  203:"crimstone",
+  204:"crimtane",
+  211:"chlorophyte",
+  221:"palladium",
+  222:"orchalcum",
+  224:"titanium",
+  408:"luminite",
+ }
+ const statsWallVerlookup=[
+  [13,"38(1.0)"],
+  [20,"~38(1.0.6)"],
+  [28,"~39(1.1)"],
+  [31,"~39(1.1.1)"],
+  [111,"67(1.2)"],
+  [112,"70(1.2.0.3)"],
+  [115,"72(1.2.1)"],
+  [125,"77(1.2.2)"],
+  [144,"93(1.2.3)"],
+  [171,"98(1.2.4)"],
+  [224,"146(1.3.0.1)"],
+  [230,"172(1.3.2)"],
+  [315,"225(1.4.0.1)"],
+  [346,"269(1.4.4)"],
+  [366,"315(1.4.5.0)"],
+ ]
  const tileSubCount = h.tileOptions.reduce((t, c) => t + (c!==0?c:0), 0);
  const wallSubCount = h.wallOptions.reduce((t, c) => t + (c!==0?c:0), 0);
  const tileTypeUniqueCount = h.tileOptions.reduce((t, c) => t + (c===0?1:0), 0);
@@ -444,6 +499,41 @@ function parseCells(data,h){
     else lights.fill(255,pos,pos+count);
     pos+=count;records++;
     if(records>total)throw Error("Too many map records; stream may be corrupt");
+    const tiles=lookuptable.tiles||[]
+    const walls=lookuptable.walls||[]
+    if(kind==1){
+     if(statsTilelookup[type]){
+      if(stats[type]==undefined){
+       stats[type]={}
+       stats[type].name=statsTilelookup[type]
+       stats[type].count=1
+      }else{
+       stats[type].count++
+      }
+     }
+    }
+    if(kind==2){
+     subType=h.wallTypeLookUp[type][1]
+     type=h.wallTypeLookUp[type][0]
+     var index=statsWallVerlookup.findIndex(item=>item[0]>=type)
+     if(index!==-1){
+      if(statsWalls[index]==undefined){
+       statsWalls[index]={}
+       statsWalls[index].version=statsWallVerlookup[index][1]
+       statsWalls[index].count=1
+      }else{
+       statsWalls[index].count++
+      }
+     }else{
+      if(statsWalls[-1]==undefined){
+       statsWalls[-1]={}
+       statsWalls[-1].version="???"
+       statsWalls[-1].count=1
+      }else{
+       statsWalls[-1].count++
+      }
+     }
+    }
     continue
    }
    try{
@@ -505,6 +595,41 @@ function parseCells(data,h){
     kinds[pos]=kind+1;types[pos]=type;subTypes[pos]=subType;rawTypes[pos]=rawType;colors[pos]=color;lights[pos]=light
     pos++;records++;
     if(records>total)throw Error("Too many map records; stream may be corrupt");
+    const tiles=lookuptable.tiles||[]
+    const walls=lookuptable.walls||[]
+    if(kind==1){
+     if(statsTilelookup[type]){
+      if(stats[type]==undefined){
+       stats[type]={}
+       stats[type].name=statsTilelookup[type]
+       stats[type].count=1
+      }else{
+       stats[type].count++
+      }
+     }
+    }
+    if(kind==2){
+     subType=h.wallTypeLookUp[type][1]
+     type=h.wallTypeLookUp[type][0]
+     var index=statsWallVerlookup.findIndex(item=>item[0]>=type)
+     if(index!==-1){
+      if(statsWalls[index]==undefined){
+       statsWalls[index]={}
+       statsWalls[index].version=statsWallVerlookup[index][1]
+       statsWalls[index].count=1
+      }else{
+       statsWalls[index].count++
+      }
+     }else{
+      if(statsWalls[-1]==undefined){
+       statsWalls[-1]={}
+       statsWalls[-1].version="???"
+       statsWalls[-1].count=1
+      }else{
+       statsWalls[-1].count++
+      }
+     }
+    }
    }catch(e){}
   }
   if(!h.modern){
@@ -514,7 +639,7 @@ function parseCells(data,h){
  if(h.modern||true){
   offsets.push("eof")
  }
- return {kinds,rawTypes,types,subTypes,lights,colors,records,offsets};
+ return {kinds,rawTypes,types,subTypes,lights,colors,records,offsets,stats,statsWalls};
 }
 function blendRGB(color1,color2,amount){
  return[
@@ -949,7 +1074,7 @@ fileInput.addEventListener("change",async e=>{
   redraw=0
  }
  statusBox.textContent="please wait..."
- hint.textContent="Reading "+file.name+"…";warnings.textContent="";//hint.style.display="none";
+ hint.textContent="Reading "+file.name+"…";warnings.textContent="";statsBox.textContent="-";//hint.style.display="none";
  let bytes
  let h
  let compressed
@@ -981,8 +1106,8 @@ fileInput.addEventListener("change",async e=>{
    `rock: ${h.rockCount}`,
    `Header/data offset: ${h.dataOffset}`,
    `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
-   `World seed: ${h.worldSeed.join("\n")}`
   ].join("\n");
+  seedsBox.textContent=`${h.worldSeed.join("\n")}`
   let start=0
   let padding=0
   var i
@@ -1019,6 +1144,24 @@ fileInput.addEventListener("change",async e=>{
   data[data.length-1]=new Uint8Array(data[data.length-1])
  
   decoded=parseCells(data,h);
+  statsBox.textContent=""
+  let out=decoded.stats
+  let out2={}
+  for(i in out){
+   if(out2[out[i].count]==undefined){
+    out2[out[i].count]=out[i].name
+   }else{
+    out2[out[i].count]+="<br>"+out[i].name+":"+out[i].count
+   }
+  }
+  for(i in out2){
+   statsBox.innerHTML=out2[i]+":"+i+"<br>"+statsBox.innerHTML
+  }
+  statsBox.innerHTML+="<br>potential version generated:<br>"
+  out=decoded.statsWalls
+  for(i in out){
+   statsBox.innerHTML+=out[i].version+":"+out[i].count+"<br>"
+  }
   mapState={h,decoded,fileSize:bytes.length};
   if(h.modern){
    explored=decoded.lights.reduce((n,k)=>n+(k!==0),0);
@@ -1042,18 +1185,17 @@ fileInput.addEventListener("change",async e=>{
    `Header/data offset: ${h.dataOffset}`,
    `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
    `deflateded stream: ${data.reduce((total, subArray) => total + subArray.length, 0)} bytes`,
-   `World seed: ${h.worldSeed.join("\n")}`
   ].join("\n");
-  const nonzero=decoded.kinds.reduce((n,k)=>n+(k>0),0);
-  if(nonzero===0)warnings.textContent="\nNo non-unknown map cells were decoded. The file may use a newer or different stream layout.";
+  seedsBox.textContent=`${h.worldSeed.join("\n")}`
   renderCanvas=await drawMap(decoded,h);
   downloadButton.disabled = false;
  }catch(err){
-  statusBox.textContent="Could not decode file:\n"+err.message+"\n"+err.stack;
+  hint.style.display="none";
+  warnings.textContent="Could not decode file:\n"+err.message+"\n"+err.stack;
   metaBox.textContent="—";
-  warnings.textContent="\nThe parser stopped rather than guessing past an invalid structure.";
+  //warnings.textContent="\nThe parser stopped rather than guessing past an invalid structure.";
   renderCanvas=null;
-  statusBox.textContent+=`\n${file.name}`
+  statusBox.textContent=`${file.name}`
   statusBox.textContent+=`\n${(bytes.length/1024).toFixed(1)} KiB file`
   try{statusBox.textContent+=` · ${(data.reduce((total, subArray) => total + subArray.length, 0)/1024/1024).toFixed(1)} MiB decompressed`
   statusBox.textContent+=`\n${explored.toLocaleString()}`
@@ -1080,8 +1222,8 @@ fileInput.addEventListener("change",async e=>{
    `Header/data offset: ${h.dataOffset}`,
    `Compressed stream: ${bytes.length-h.dataOffset} bytes`,
    `deflateded stream: ${data.reduce((total, subArray) => total + subArray.length, 0)} bytes`,
-   `World seed: ${h.worldSeed.join("\n")}`
   ].join("\n");
+  seedsBox.textContent=`${h.worldSeed.join("\n")}`
   paint()
   downloadButton.disabled = true;
  }
