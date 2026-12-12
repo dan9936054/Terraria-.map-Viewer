@@ -414,6 +414,7 @@ function parseCells(data,h){
  let pos=0
  let stats={}
  let statsWalls={}
+ let statsTiles={}
  const statsTilelookup={
   6:"iron",
   7:"copper",
@@ -466,6 +467,28 @@ function parseCells(data,h){
   [346,"269(1.4.4)"],
   [366,"315(1.4.5.0)"],
  ]
+ const statsTileVerlookup=[
+  [79,"~38(1.0)"],
+  [84,"~38(1.0.5)"],
+  [104,"~38(1.0.6)"],
+  [144,"~39(1.1)"],
+  [149,"~39(1.1.1)"],
+  [250,"67(1.2)"],
+  [254,"72(1.2.1)"],
+  [313,"93(1.2.3)"],
+  [344,"98(1.2.4)"],
+  [418,"146(1.3.0.1)"],
+  [445,"168(1.3.1)"],
+  [460,"172(1.3.2)"],
+  [462,"175(1.3.3)"],
+  [466,"184(1.3.4)"],
+  [469,"190(1.3.5)"],
+  [623,"225(1.4.0.1)"],
+  [624,"242(1.4.3)"],
+  [692,"269(1.4.4)"],
+  [752,"315(1.4.5.0)"],
+  [753,"329(1.4.6)"],
+ ]
  const tileSubCount = h.tileOptions.reduce((t, c) => t + (c!==0?c:0), 0);
  const wallSubCount = h.wallOptions.reduce((t, c) => t + (c!==0?c:0), 0);
  const tileTypeUniqueCount = h.tileOptions.reduce((t, c) => t + (c===0?1:0), 0);
@@ -509,6 +532,24 @@ function parseCells(data,h){
        stats[type].count=1
       }else{
        stats[type].count++
+      }
+     }
+     var index=statsTileVerlookup.findIndex(item=>item[0]>=type)
+     if(index!==-1){
+      if(statsTiles[index]==undefined){
+       statsTiles[index]={}
+       statsTiles[index].version=statsTileVerlookup[index][1]
+       statsTiles[index].count=1
+      }else{
+       statsTiles[index].count++
+      }
+     }else{
+      if(statsTiles[-1]==undefined){
+       statsTiles[-1]={}
+       statsTiles[-1].version="???"
+       statsTiles[-1].count=1
+      }else{
+       statsTiles[-1].count++
       }
      }
     }
@@ -605,6 +646,24 @@ function parseCells(data,h){
        stats[type].count++
       }
      }
+     var index=statsTileVerlookup.findIndex(item=>item[0]>=type)
+     if(index!==-1){
+      if(statsTiles[index]==undefined){
+       statsTiles[index]={}
+       statsTiles[index].version=statsTileVerlookup[index][1]
+       statsTiles[index].count=1
+      }else{
+       statsTiles[index].count++
+      }
+     }else{
+      if(statsTiles[-1]==undefined){
+       statsTiles[-1]={}
+       statsTiles[-1].version="???"
+       statsTiles[-1].count=1
+      }else{
+       statsTiles[-1].count++
+      }
+     }
     }
     if(kind==2){
      var index=statsWallVerlookup.findIndex(item=>item[0]>=type)
@@ -635,7 +694,7 @@ function parseCells(data,h){
  if(h.modern||true){
   offsets.push("eof")
  }
- return {kinds,rawTypes,types,subTypes,lights,colors,records,offsets,stats,statsWalls};
+ return {kinds,rawTypes,types,subTypes,lights,colors,records,offsets,stats,statsWalls,statsTiles};
 }
 function blendRGB(color1,color2,amount){
  return[
@@ -1153,8 +1212,13 @@ fileInput.addEventListener("change",async e=>{
   for(i in out2){
    statsBox.innerHTML=out2[i]+":"+i+"<br>"+statsBox.innerHTML
   }
-  statsBox.innerHTML+="<br>potential version generated:<br>"
+  statsBox.innerHTML+="<br>potential versions generated(walls):<br>"
   out=decoded.statsWalls
+  for(i in out){
+   statsBox.innerHTML+=out[i].version+":"+out[i].count+"<br>"
+  }
+  statsBox.innerHTML+="<br>potential versions generated(tiles):<br>"
+  out=decoded.statsTiles
   for(i in out){
    statsBox.innerHTML+=out[i].version+":"+out[i].count+"<br>"
   }
