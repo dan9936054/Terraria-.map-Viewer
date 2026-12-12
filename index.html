@@ -14,13 +14,13 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 290px;min-height:0}
 #stage{position:relative;overflow:hidden;background:#090b0e;touch-action:none}
 canvas{display:block;image-rendering:pixelated}
 #hint{position:absolute;left:12px;bottom:12px;background:#171b22dd;padding:8px 10px;border-radius:5px;color:#bfc8d5;pointer-events:none}
-aside{overflow:auto;padding:14px;background:#20242b;border-left:1px solid #3b414b}
+aside{overflow:auto;padding:0 14px;background:#20242b;border-left:1px solid #3b414b}
 h2{font-size:14px;margin:16px 0 7px;color:#aebbd0}h2:first-child{margin-top:0}
 #status{white-space:pre-wrap;color:#bfc8d5;line-height:1.5}
-#seeds{font:12px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#seeds{font:12px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:16px;}
 #meta{font:12px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-small{color:#9da7b5} .warn{color:#ffca78;white-space:pre-wrap}
-@media(max-width:700px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 190px}aside{border-left:0;border-top:1px solid #3b414b}}
+small{color:#9da7b5} .warn{color:#ffca78;white-space:pre-wrap;margin:16px 0 7px;}
+@media(max-width:700px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 270px}aside{border-left:0;border-top:1px solid #3b414b}}
 button:disabled {opacity: 0.4;cursor: not-allowed;}
 </style>
 </head>
@@ -946,7 +946,14 @@ async function drawMap(decoded,h){
    await scheduler.yield();
    chunk=decoded.offsets[(chunk[0]-0)+1]
    let paddinglength=64
+   let heldFor=0
    while(decoded.offsets.length-1>chunk[0]&&chunk[1]==0){
+    heldFor++
+    if(heldFor>1){
+     heldFor=0
+     hint.textContent="Drawing map(holding at "+chunk[0]+" "+chunk[1]+")…"
+     await scheduler.yield();
+    }
     chunk=decoded.offsets[(chunk[0]-0)+1]
     offset+=paddinglength
    }
@@ -1146,7 +1153,7 @@ fileInput.addEventListener("change",async e=>{
   redraw=0
  }
  statusBox.textContent="please wait..."
- hint.textContent="Reading "+file.name+"…";warnings.textContent="";statsBox.textContent="-";//hint.style.display="none";
+ hint.textContent="Reading "+file.name+"…";warnings.textContent="";warnings.style.display="none";statsBox.textContent="-";//hint.style.display="none";
  let bytes
  let h
  let compressed
@@ -1221,13 +1228,13 @@ fileInput.addEventListener("change",async e=>{
   let out2={}
   for(i in out){
    if(out2[out[i].count]==undefined){
-    out2[out[i].count]=out[i].name
+    out2[out[i].count]=out[i].name+":"+out[i].count
    }else{
     out2[out[i].count]+="<br>"+out[i].name+":"+out[i].count
    }
   }
   for(i in out2){
-   statsBox.innerHTML=out2[i]+":"+i+"<br>"+statsBox.innerHTML
+   statsBox.innerHTML=out2[i]+"<br>"+statsBox.innerHTML
   }
   statsBox.innerHTML+="<br>potential versions generated(walls):<br>"
   out=decoded.statsWalls
@@ -1268,6 +1275,7 @@ fileInput.addEventListener("change",async e=>{
   downloadButton.disabled = false;
  }catch(err){
   hint.style.display="none";
+  warnings.style.display="block";
   warnings.textContent="Could not decode file:\n"+err.message+"\n"+err.stack;
   metaBox.textContent="—";
   //warnings.textContent="\nThe parser stopped rather than guessing past an invalid structure.";
