@@ -269,7 +269,7 @@ function getSeedInfo(Seed,fcTable,version,tableIndex){
 function parseHeader(bytes){
  const r=new Reader(bytes),rawVersion=r.u32(),version=rawVersion&0x7fff,modern=(rawVersion&0x8000)>0;
  let versionNice=""
- if(lookuptable!==[]){
+ if(tableLoaded){
   const versions=lookuptable.versions
   for(var i in versions){
    if(versions[i].release==version){
@@ -288,7 +288,7 @@ function parseHeader(bytes){
  }else if(329==version){
   versionNice="(1.4.6)"
  }
- const magic=new TextDecoder().decode(r.bytes(7)),fileType=r.u8(),revision=r.u32(),favorite=r.u64();
+ const magic=(version>=135?new TextDecoder().decode(r.bytes(7)):"file likely predates magic string"),fileType=r.u8(),revision=r.u32(),favorite=r.u64();
  if(magic!=="relogic")throw Error('Bad magic string: "'+magic+'"');
  if(fileType!==1)throw Error("Unexpected file type "+fileType+" (expected 1 for map)"+"[decoded info:"+rawVersion+versionNice+"]");
  const worldName=r.str7(),worldId=r.i32(),height=r.i32(),width=r.i32();
@@ -318,7 +318,7 @@ function parseHeader(bytes){
   }
   tableIndex++
  }
- //let worldSeed=(BigInt(1585239219) * BigInt(worldId) + BigInt(729323790)) % BigInt(2147483647)//inverse world-seed ore calculation formula
+ //let worldSeed=(BigInt(1585239219) * BigInt(worldId) + B igInt(729323790)) % BigInt(2147483647)//inverse world-seed ore calculation formula
  if(version<233){
   //worldSeed=["?????"]
  }
@@ -342,22 +342,6 @@ function parseHeader(bytes){
  var subType=0
  const tiles=lookuptable.tiles||[]
  while(type<=tileOptions.length){
-  if(tableLoaded&&false){
-   try{
-    if(type+typeCorrection<=tiles.length&&tiles[type+typeCorrection].colors.length==0){
-     typeCorrection++
-     while(tiles[type+typeCorrection].colors.length==0){
-      typeCorrection++
-     }
-    }
-   }catch{}
-  }else if(false){
-   switch(type+typeCorrection){
-    case 127: typeCorrection++;break;
-    case 135: typeCorrection++;break;
-    default: break;
-   }
-  }
   if(type+typeCorrection>tileOptions.length){
    tileTypeLookUp.push([type+typeCorrection,0])
   }else if(tileOptions[type+typeCorrection]==1){
@@ -378,19 +362,6 @@ function parseHeader(bytes){
  var subType=0
  const walls=lookuptable.walls||[]
  while(type<=wallOptions.length){
-  if(tableLoaded&&false){
-   try{
-    if(type+typeCorrection<=walls.length&&walls[type+typeCorrection].colors.length==0&&(type+typeCorrection!==106&&type+typeCorrection!==107&&type+typeCorrection!==138&&type+typeCorrection!==139&&type+typeCorrection!==140&&type+typeCorrection!==141&&type+typeCorrection!==145&&type+typeCorrection!==150&&type+typeCorrection!==152&&type+typeCorrection!==245&&type+typeCorrection!==315&&type+typeCorrection!==317||version<=315)){
-     typeCorrection++
-     while(walls[type+typeCorrection].colors.length==0){
-      typeCorrection++
-     }
-    }
-   }catch{}
-  }
-  if(type+typeCorrection==20&&false){
-   typeCorrection++
-  }
   if(type+typeCorrection>wallOptions.length){
    tileTypeLookUp.push([type+typeCorrection,0])
   }else if(wallOptions[type+typeCorrection]==1){
@@ -1079,7 +1050,7 @@ function getName(kind,type,subType,color,light){
    case 0: typeName="no data";break//no data
    case 1: typeName="unseen";break;//-1//0//unseen
    case 2: typeName=(tiles.length>type?tiles[type].name:"UNKNOWN TILE");subTypeCountExpected=tiles[type].colors.length;OtherInfo=tiles[type];break;//0//1////tile
-   case 3: typeName=(tiles.length>type?walls[type].name:"UNKNOWN WALL");;subTypeCountExpected=walls[type].colors.length;OtherInfo=walls[type];break;//1//2//wall
+   case 3: typeName=(walls.length>type?walls[type].name:"UNKNOWN WALL");;subTypeCountExpected=walls[type].colors.length;OtherInfo=walls[type];break;//1//2//wall
    case 4: typeName=(liquids.length>=type?liquids[type-1].name:"UNKNOWN LIQUID");break;//2//3//liquid
    case 5: typeName="";break;//3//4//sky
    case 6: typeName="";break;//4//5//underground
