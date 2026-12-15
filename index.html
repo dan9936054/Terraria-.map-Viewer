@@ -68,7 +68,7 @@ const fileInput=document.getElementById("file"), canvas=document.getElementById(
 const stage=document.getElementById("stage"),statusBox=document.getElementById("status"),metaBox=document.getElementById("meta"),warnings=document.getElementById("warnings"),hint=document.getElementById("hint"),statsBox=document.getElementById("stats"),seedsBox=document.getElementById("seeds");;
 const pointerInfo=document.getElementById("pointerInfo");
 let mapState=null,scale=1,offsetX=0,offsetY=0,drag=null,renderCanvas=null;
-function u32(v){return v>>>0}
+//function u32(v){return v>>>0}
 class Reader{
  constructor(bytes){this.b=bytes;this.v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);this.p=0}
  need(n){if(n<0||this.p+n>this.b.length)throw Error("Unexpected end of file at byte "+this.p+" (wanted "+n+" bytes, file has "+this.b.length+")")}
@@ -396,6 +396,9 @@ function parseCells(data,h){
   24:"corrupt plants",
   25:"ebonstone",
   37:"meteorite",
+  41:"blue brick",
+  43:"green brick",
+  44:"pink brick",
   58:"hellstone",
   63:"sappire",
   64:"ruby",
@@ -691,6 +694,7 @@ function blendRGB(color1,color2,amount){
   color1[2]+(color2[2]-color1[2])*amount
  ]
 }
+function hsl(h,s,l){s/=1;const a=s*Math.min(l,1-l),k=n=>(n+h/30)%12,f=n=>l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)));return [Math.round(255*f(0)),Math.round(255*f(8)),Math.round(255*f(4))]}
 function colorFor(kind,type,subType,rawType,color,light){
  let rgb;
  if(document.getElementById("mystery").checked==false||document.getElementById("mystery").checked&&document.getElementById("debug").checked){
@@ -884,7 +888,6 @@ function colorFor(kind,type,subType,rawType,color,light){
  const f=document.getElementById("light").checked?Math.max(.18,light/255):1;
  return rgb.map(v=>Math.round(v*f));
 }
-function hsl(h,s,l){s/=1;const a=s*Math.min(l,1-l),k=n=>(n+h/30)%12,f=n=>l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)));return [Math.round(255*f(0)),Math.round(255*f(8)),Math.round(255*f(4))]}
 let redraw=0
 async function drawMap(decoded,h){
  hint.style.display="block";
@@ -894,10 +897,11 @@ async function drawMap(decoded,h){
    return c
   }
   redraw=1
-  while(hint.textContent.indexOf("Drawing map")!==-1){
+  while(hint.textContent.indexOf("Drawing map")!==-1||hint.style.display!=="none"){
    await scheduler.yield();
   }
   redraw=0
+  hint.style.display="block";
  }
  let fix=(!h.modern?0:(h.width==8400?48:(h.width==4200?24:0)))
  mapState.indexLookup=new Uint32Array((h.width+fix)*h.height)
@@ -966,38 +970,6 @@ async function drawMap(decoded,h){
  //x.putImageData(im,0,0);
  hint.style.display="none";
  return c;
-}
-function resize(){
- canvas.width=Math.max(1,stage.clientWidth);
- canvas.height=Math.max(1,stage.clientHeight);
- ctx.setTransform(1,0,0,1,0,0);
- paint();
-}
-function paint(){
- const w=stage.clientWidth,h=stage.clientHeight;
- ctx.fillStyle="#090b0e";
- ctx.fillRect(0,0,w,h);
- if(!renderCanvas)return;
- ctx.imageSmoothingEnabled=false;
- ctx.drawImage(renderCanvas,offsetX,offsetY,
-   renderCanvas.width*scale,renderCanvas.height*scale);
-}
-function fit(){
- if(!renderCanvas)return;
- scale=Math.min(
-   stage.clientWidth/renderCanvas.width,
-   stage.clientHeight/renderCanvas.height
- );
- offsetX=(stage.clientWidth-renderCanvas.width*scale)/2;
- offsetY=(stage.clientHeight-renderCanvas.height*scale)/2;
- paint();
-}
-function zoom(f,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
- const old=scale;
- scale=Math.max(.025,Math.min(80,scale*f));
- offsetX=cx-(cx-offsetX)*(scale/old);
- offsetY=cy-(cy-offsetY)*(scale/old);
- paint();
 }
 // Convert screen coordinates into map coordinates.
 function screenToMap(clientX,clientY){
@@ -1112,6 +1084,7 @@ function showCell(clientX,clientY){
   }
  }
 }
+
 fileInput.addEventListener("change",async e=>{
  const file=e.target.files[0];if(!file)return;
  renderCanvas=null;paint();
@@ -1285,10 +1258,43 @@ fileInput.addEventListener("change",async e=>{
  }
  hint.style.display="none";
 });
+
 document.getElementById("fit").onclick=fit;document.getElementById("zoomIn").onclick=()=>zoom(1.5);document.getElementById("zoomOut").onclick=()=>zoom(1/1.5);
 document.getElementById("light").addEventListener("change",async ()=>{if(mapState){renderCanvas=await drawMap(mapState.decoded,mapState.h);paint()}});
 document.getElementById("debug").addEventListener("change",async ()=>{if(mapState){renderCanvas=await drawMap(mapState.decoded,mapState.h);paint()}});
 document.getElementById("mystery").addEventListener("change",async ()=>{if(mapState){renderCanvas=await drawMap(mapState.decoded,mapState.h);paint()}});
+function resize(){
+ canvas.width=Math.max(1,stage.clientWidth);
+ canvas.height=Math.max(1,stage.clientHeight);
+ ctx.setTransform(1,0,0,1,0,0);
+ paint();
+}
+function paint(){
+ const w=stage.clientWidth,h=stage.clientHeight;
+ ctx.fillStyle="#090b0e";
+ ctx.fillRect(0,0,w,h);
+ if(!renderCanvas)return;
+ ctx.imageSmoothingEnabled=false;
+ ctx.drawImage(renderCanvas,offsetX,offsetY,
+   renderCanvas.width*scale,renderCanvas.height*scale);
+}
+function fit(){
+ if(!renderCanvas)return;
+ scale=Math.min(
+   stage.clientWidth/renderCanvas.width,
+   stage.clientHeight/renderCanvas.height
+ );
+ offsetX=(stage.clientWidth-renderCanvas.width*scale)/2;
+ offsetY=(stage.clientHeight-renderCanvas.height*scale)/2;
+ paint();
+}
+function zoom(f,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
+ const old=scale;
+ scale=Math.max(.025,Math.min(80,scale*f));
+ offsetX=cx-(cx-offsetX)*(scale/old);
+ offsetY=cy-(cy-offsetY)*(scale/old);
+ paint();
+}
 // Track active pointers for mouse, touch and pen.
 const activePointers=new Map();
 let gesture=null;
